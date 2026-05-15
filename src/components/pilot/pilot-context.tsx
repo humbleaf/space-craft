@@ -20,6 +20,12 @@ export interface PilotMiningState {
   active: boolean;
   target: MiningAsteroidRef;
   progress: number;
+  /** Radians — ship circles the asteroid at this phase. */
+  orbitAngle: number;
+  /** Harvest ring radius captured at engage (avoids snapping to a fixed standoff). */
+  standoffRadius: number;
+  /** Ship height relative to asteroid center when mining started. */
+  verticalOffset: number;
 }
 
 export interface PilotRefs {
@@ -38,6 +44,16 @@ export interface PilotRefs {
 }
 
 const _worldScratch = new THREE.Vector3();
+const _muzzleLocal = new THREE.Vector3(0, 0, -0.85);
+
+export function getShipMiningMuzzleWorld(
+  shipGroupRef: React.RefObject<THREE.Group | null>,
+  out = new THREE.Vector3()
+): THREE.Vector3 {
+  const ship = shipGroupRef.current;
+  if (!ship) return out.set(0, 0, 0);
+  return out.copy(_muzzleLocal).applyMatrix4(ship.matrixWorld);
+}
 
 export function getShipWorldPosition(
   refs: { current: PilotRefs },

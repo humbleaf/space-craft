@@ -69,6 +69,17 @@ const _horizontal = new THREE.Vector3();
 const _shipForward = new THREE.Vector3(0, 0, -1);
 
 /** Forward speed along the ship nose (E/C thrust axis only). */
+/** Halt mining orbit drift — call when mining ends or is cancelled. */
+export function stopPilotMiningMotion(state: PilotPhysicsState): void {
+  state.velocity.set(0, 0, 0);
+  state.throttle = 0;
+  state.enginePower = 0;
+  state.liftPower = 0;
+  state.verticalThrottle = 0;
+  state.lateralThrottle = 0;
+  state.boosting = false;
+}
+
 export function getPilotForwardSpeed(state: PilotPhysicsState): number {
   _forward.set(0, 0, -1).applyQuaternion(state.quaternion);
   return Math.max(0, state.velocity.dot(_forward));

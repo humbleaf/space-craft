@@ -126,6 +126,16 @@ export function applyStablePlanetOrbitLock(
   localPos.lerp(_orbitTarget, Math.min(strength, 0.08));
 }
 
+/** After mining (or manual drift), station-keep at the ship's current slot instead of spawn ring. */
+export function reanchorPlanetOrbitLock(
+  localPos: THREE.Vector3,
+  frame: PilotPlanetFrame
+): void {
+  const horiz = Math.hypot(localPos.x, localPos.z);
+  if (horiz > 1e-4) frame.orbitRadius = horiz;
+  frame.orbitAltitude = localPos.y;
+}
+
 const _orbitTarget = new THREE.Vector3();
 const _shipWorldScratch = new THREE.Vector3();
 
@@ -297,6 +307,12 @@ export interface AsteroidInstance {
 export const ASTEROID_BELT_INNER = 4200;
 export const ASTEROID_BELT_OUTER = 5800;
 export const MINING_RANGE = 18;
+/** Stand-off distance while harvesting (must stay < MINING_RANGE). */
+export const MINING_ORBIT_RADIUS = 11;
+export const MINING_ORBIT_ANGULAR_SPEED = 0.4;
+export const MINING_ORBIT_VERTICAL_OFFSET = 1.6;
+
+const _miningDesired = new THREE.Vector3();
 
 export type MiningAsteroidRef =
   | { kind: 'belt'; index: number }
@@ -336,12 +352,11 @@ export function generatePlanetCompanionAsteroids(
     // Cluster on the same ring as the ship spawn (within MINING_RANGE).
     const orbitRadius = baseR + (rand() - 0.5) * 12;
     const orbitAngle = baseA + (i / Math.max(count, 1)) * 0.4 - 0.2 + (rand() - 0.5) * 0.12;
-    const period = 90 + rand() * 50;
     out.push({
       id: i,
       orbitRadius,
       orbitAngle,
-      orbitSpeed: (Math.PI * 2) / period,
+      orbitSpeed: 0,
       orbitYOffset: baseY + (rand() - 0.5) * 10,
       scale: 0.65 + rand() * 1.25,
       rotation: [rand() * Math.PI, rand() * Math.PI, rand() * Math.PI],
@@ -351,12 +366,59 @@ export function generatePlanetCompanionAsteroids(
   return out;
 }
 
+/**
+ * Lock ship on a slow circle around a static asteroid; returns updated orbit angle.
+ * Mutates localPos and velocity. outAimDir points from ship toward asteroid (for nose aim).
+ */
+export function applyAsteroidMiningOrbit(
+  localPos: THREE.Vector3,
+  velocity: THREE.Vector3,
+  targetLocal: THREE.Vector3,
+  orbitAngle: number,
+  standoffRadius: number,
+  verticalOffset: number,
+  dt: number,
+  outAimDir = new THREE.Vector3()
+): number {
+  const nextAngle = orbitAngle + MINING_ORBIT_ANGULAR_SPEED * dt;
+  const r = Math.max(3.5, standoffRadius);
+
+  _miningDesired.set(
+    targetLocal.x + Math.cos(nextAngle) * r,
+    targetLocal.y + verticalOffset,
+    targetLocal.z + Math.sin(nextAngle) * r
+  );
+
+  const gap = localPos.distanceTo(_miningDesired);
+  const snapT = 1 - Math.exp(-(gap > 2 ? 2.2 : 5) * dt);
+  localPos.lerp(_miningDesired, snapT);
+
+  const tangentX = -Math.sin(nextAngle);
+  const tangentZ = Math.cos(nextAngle);
+  const tangentialSpeed = r * MINING_ORBIT_ANGULAR_SPEED;
+
+  velocity.set(
+    tangentX * tangentialSpeed,
+    (targetLocal.y + verticalOffset - localPos.y) * 2.5,
+    tangentZ * tangentialSpeed
+  );
+
+  outAimDir.subVectors(targetLocal, localPos);
+  if (outAimDir.lengthSq() < 1e-8) {
+    outAimDir.set(0, 0, -1);
+  } else {
+    outAimDir.normalize();
+  }
+
+  return nextAngle;
+}
+
 export function companionLocalPosition(
   asteroid: CompanionAsteroidInstance,
-  time: number,
+  _time = 0,
   out = new THREE.Vector3()
 ): THREE.Vector3 {
-  const a = asteroid.orbitAngle + time * asteroid.orbitSpeed;
+  const a = asteroid.orbitAngle;
   out.set(
     Math.cos(a) * asteroid.orbitRadius,
     asteroid.orbitYOffset,
@@ -375,12 +437,11 @@ export function generateAsteroidBelt(
     const t = rand();
     const orbitRadius = ASTEROID_BELT_INNER + t * (ASTEROID_BELT_OUTER - ASTEROID_BELT_INNER);
     const orbitAngle = rand() * Math.PI * 2;
-    const period = 180 + orbitRadius * 0.6 + rand() * 40;
     asteroids.push({
       id: i,
       orbitRadius,
       orbitAngle,
-      orbitSpeed: (Math.PI * 2) / period,
+      orbitSpeed: 0,
       orbitYOffset: (rand() - 0.5) * 8,
       scale: 0.45 + rand() * 2.2,
       rotation: [rand() * Math.PI, rand() * Math.PI, rand() * Math.PI],
@@ -393,10 +454,10 @@ export function generateAsteroidBelt(
 export function asteroidWorldPosition(
   sun: THREE.Vector3,
   asteroid: AsteroidInstance,
-  time: number,
+  _time = 0,
   out = new THREE.Vector3()
 ): THREE.Vector3 {
-  const a = asteroid.orbitAngle + time * asteroid.orbitSpeed;
+  const a = asteroid.orbitAngle;
   out.set(
     sun.x + Math.cos(a) * asteroid.orbitRadius,
     sun.y + asteroid.orbitYOffset,

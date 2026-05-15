@@ -19,12 +19,14 @@ export default function PilotHUD() {
     let last = 0;
     const tick = (t: number) => {
       frame = requestAnimationFrame(tick);
-      if (t - last < 100) return;
+      if (t - last < 50) return;
       last = t;
       const { physics } = refs.current;
       setThrottle(physics.throttle);
       setDisplaySpeed(getPilotForwardSpeed(physics));
-      setTarget(refs.current.targetInfo);
+      setTarget(
+        refs.current.targetInfo ? { ...refs.current.targetInfo } : null
+      );
       setCanMine(refs.current.miningCandidate !== null);
       setMining(refs.current.mining?.active === true);
     };
@@ -50,17 +52,31 @@ export default function PilotHUD() {
         </div>
       </div>
       {target && (
-        <div className="absolute bottom-24 left-1/2 -translate-x-1/2 px-4 py-2 bg-black/70 border border-cyan-800/50 rounded text-center min-w-[180px]">
+        <div
+          className={`absolute bottom-24 left-1/2 -translate-x-1/2 px-4 py-2 bg-black/70 rounded text-center min-w-[180px] ${
+            mining ? 'border border-green-700/60' : 'border border-cyan-800/50'
+          }`}
+        >
           <div className="text-[10px] text-gray-500 uppercase">{target.type}</div>
-          <div className="text-sm text-cyan-200 font-bold">{target.name}</div>
-          <div className="text-xs text-gray-400 font-mono">{target.distance.toFixed(0)} units</div>
+          <div
+            className={`text-sm font-bold ${mining ? 'text-green-300' : 'text-cyan-200'}`}
+          >
+            {target.name}
+          </div>
+          <div
+            className={`text-xs font-mono tabular-nums ${
+              mining ? 'text-green-400/90' : 'text-gray-400'
+            }`}
+          >
+            {target.distance.toFixed(1)} units
+          </div>
           {canMine && !mining && target.type === 'asteroid' && (
             <div className="mt-2 text-xs text-amber-300 font-semibold tracking-wide">
               Press M to mine
             </div>
           )}
           {mining && (
-            <div className="mt-2 text-xs text-cyan-400">Press M to stop</div>
+            <div className="mt-2 text-xs text-green-400/90">Press M to stop</div>
           )}
         </div>
       )}

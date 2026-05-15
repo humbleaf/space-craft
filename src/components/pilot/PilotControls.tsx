@@ -338,24 +338,26 @@ export default function PilotControls({ maxSpeed }: { maxSpeed: number }) {
     const miningActive = refs.current.mining?.active === true;
     const planetFrame = refs.current.planetFrame;
 
-    const { waypointArrived } = tickPilotPhysics(refs.current.physics, {
-      dt,
-      maxSpeed,
-      waypoint: miningActive ? null : refs.current.waypoint,
-      manualThrust: miningActive ? manualThrust * 0.25 : manualThrust,
-      manualVertical: miningActive ? 0 : manualVertical,
-      manualLateral: miningActive ? 0 : manualLateral,
-      manualYaw: miningActive || refs.current.waypoint ? 0 : manualYaw,
-      manualPitch: miningActive ? 0 : manualPitch,
-      manualRoll: miningActive ? 0 : manualRoll,
-      boost: miningActive ? false : boost,
-      brake: keys['KeyZ'] === true,
-    });
+    if (!miningActive) {
+      const { waypointArrived } = tickPilotPhysics(refs.current.physics, {
+        dt,
+        maxSpeed,
+        waypoint: refs.current.waypoint,
+        manualThrust,
+        manualVertical,
+        manualLateral,
+        manualYaw: refs.current.waypoint ? 0 : manualYaw,
+        manualPitch,
+        manualRoll,
+        boost,
+        brake: keys['KeyZ'] === true,
+      });
 
-    if (waypointArrived) {
-      refs.current.waypoint = null;
-      refs.current.waypointWorld = null;
-      refs.current.targetInfo = null;
+      if (waypointArrived) {
+        refs.current.waypoint = null;
+        refs.current.waypointWorld = null;
+        refs.current.targetInfo = null;
+      }
     }
 
     const { physics } = refs.current;
@@ -372,8 +374,13 @@ export default function PilotControls({ maxSpeed }: { maxSpeed: number }) {
       Math.abs(manualPitch) > 0.01 ||
       Math.abs(manualRoll) > 0.01;
 
-    // Soft station-keep only when coasting — never fight active thrust.
-    if (planetFrame && !pilotingActive && physics.velocity.lengthSq() < 9) {
+    // Soft station-keep only when coasting — never fight active thrust or mining.
+    if (
+      planetFrame &&
+      !miningActive &&
+      !pilotingActive &&
+      physics.velocity.lengthSq() < 9
+    ) {
       applyStablePlanetOrbitLock(physics.position, planetFrame, 0.035);
       physics.velocity.multiplyScalar(Math.max(0, 1 - dt * 2));
     }

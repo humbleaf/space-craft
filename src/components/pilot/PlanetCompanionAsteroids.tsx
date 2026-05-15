@@ -1,12 +1,10 @@
 'use client';
 
 import { useMemo, useRef, useLayoutEffect, useCallback, useEffect } from 'react';
-import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
   generatePlanetCompanionAsteroids,
   companionLocalPosition,
-  type CompanionAsteroidInstance,
   type CompanionSpawnAnchor,
 } from '@/lib/pilot-scene-builder';
 
@@ -28,7 +26,6 @@ export default function PlanetCompanionAsteroids({
   seed: number;
   planetRef: React.RefObject<THREE.Group | null>;
   apiRef?: React.MutableRefObject<CompanionAsteroidApi | null>;
-  /** When set, rocks orbit beside the pilot spawn ring for easy mining tests. */
   spawnAnchor?: CompanionSpawnAnchor;
 }) {
   const meshRef = useRef<THREE.InstancedMesh>(null);
@@ -37,12 +34,11 @@ export default function PlanetCompanionAsteroids({
     [seed, planetIndex, spawnAnchor]
   );
   const dummy = useMemo(() => new THREE.Object3D(), []);
-  const timeRef = useRef(0);
 
   const getWorldPosition = useCallback(
     (subIndex: number, out = new THREE.Vector3()) => {
       const planet = planetRef.current;
-      companionLocalPosition(asteroids[subIndex], timeRef.current, _local);
+      companionLocalPosition(asteroids[subIndex], 0, _local);
       if (planet) {
         out.copy(_local).applyMatrix4(planet.matrixWorld);
       } else {
@@ -89,27 +85,6 @@ export default function PlanetCompanionAsteroids({
     });
     mesh.instanceMatrix.needsUpdate = true;
   }, [asteroids, dummy]);
-
-  useFrame((state) => {
-    const mesh = meshRef.current;
-    if (!mesh) return;
-    timeRef.current = state.clock.elapsedTime;
-
-    for (let i = 0; i < asteroids.length; i++) {
-      const a = asteroids[i];
-      companionLocalPosition(a, timeRef.current, _local);
-      dummy.position.copy(_local);
-      dummy.rotation.set(
-        a.rotation[0] + timeRef.current * a.spin[0],
-        a.rotation[1] + timeRef.current * a.spin[1],
-        a.rotation[2] + timeRef.current * a.spin[2]
-      );
-      dummy.scale.setScalar(a.scale);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-  });
 
   return (
     <instancedMesh ref={meshRef} args={[undefined, undefined, asteroids.length]}>

@@ -1,7 +1,6 @@
 'use client';
 
 import { useMemo, useRef, useLayoutEffect, useCallback, useEffect } from 'react';
-import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
   generateAsteroidBelt,
@@ -32,11 +31,10 @@ export default function AsteroidField({
 
   const asteroids = useMemo(() => generateAsteroidBelt(seed), [seed]);
   const dummy = useMemo(() => new THREE.Object3D(), []);
-  const timeRef = useRef(0);
 
   const getWorldPosition = useCallback(
     (index: number, out = new THREE.Vector3()) =>
-      asteroidWorldPosition(sunRef.current, asteroids[index], timeRef.current, out),
+      asteroidWorldPosition(sunRef.current, asteroids[index], 0, out),
     [asteroids]
   );
 
@@ -78,27 +76,6 @@ export default function AsteroidField({
     });
     mesh.instanceMatrix.needsUpdate = true;
   }, [asteroids, dummy, sunCenter]);
-
-  useFrame((state, dt) => {
-    const mesh = meshRef.current;
-    if (!mesh) return;
-    timeRef.current = state.clock.elapsedTime;
-
-    for (let i = 0; i < asteroids.length; i++) {
-      const a = asteroids[i];
-      asteroidWorldPosition(sunRef.current, a, timeRef.current, _pos);
-      dummy.position.copy(_pos);
-      dummy.rotation.set(
-        a.rotation[0] + timeRef.current * a.spin[0],
-        a.rotation[1] + timeRef.current * a.spin[1],
-        a.rotation[2] + timeRef.current * a.spin[2]
-      );
-      dummy.scale.setScalar(a.scale);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-  });
 
   return (
     <instancedMesh ref={meshRef} args={[undefined, undefined, asteroids.length]} frustumCulled={false}>
