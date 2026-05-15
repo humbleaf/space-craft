@@ -7,6 +7,9 @@ import CreatureLayer from './CreatureLayer';
 import CreatureDialog from './CreatureDialog';
 import FogOfWar from './FogOfWar';
 import ScanDroneLayer from './ScanDroneLayer';
+import BuildMenuDialog from './BuildMenuDialog';
+import ResearchLabDialog from './ResearchLabDialog';
+import BiologistLayer from './BiologistLayer';
 import { Creature } from '@/lib/types';
 
 const TERRAIN_COLORS: Record<number, string> = {
@@ -105,7 +108,10 @@ function useTerrainCanvas(planet: Planet | null, cellSize: number) {
 export default function PlanetView() {
   const {
     systems, selectedPlanet, playerId, empires, exitPlanetView,
-    buildingTypes, queueBuilding, cancelBuilding
+    buildingTypes, queueBuilding, cancelBuilding, advanceScanDroneStep,
+    startBuilding, cancelBuild, pauseBuild, revealFogAt, buyScanDrone,
+    setLabSpecialization, upgradeLab, hireBiologist, hirePhysicist,
+    sendBiologistToGather, recallBiologist,
   } = useGameStore();
 
   const [selectedBuildingType, setSelectedBuildingType] = useState<string | null>(null);
@@ -114,6 +120,13 @@ export default function PlanetView() {
   const [camera, setCamera] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [selectedCreature, setSelectedCreature] = useState<Creature | null>(null);
+  const [buildMenuOpen, setBuildMenuOpen] = useState(false);
+  const [labDialogOpen, setLabDialogOpen] = useState(false);
+
+  // Memoize drone tick callback so ScanDroneLayer's interval isn't reset every render
+  const handleDroneTick = useCallback(() => {
+    if (selectedPlanet) advanceScanDroneStep(selectedPlanet);
+  }, [advanceScanDroneStep, selectedPlanet]);
 
   const dragStart = useRef({ x: 0, y: 0 });
   const cameraStart = useRef({ x: 0, y: 0 });
@@ -127,6 +140,8 @@ export default function PlanetView() {
     }
     return null;
   }, [systems, selectedPlanet]);
+
+  const isOwned = planet?.owner === playerId;
 
   const canvasRef = useTerrainCanvas(planet, CELL_SIZE);
 
@@ -147,6 +162,18 @@ export default function PlanetView() {
     setCamera(prev => clampCamera(prev, containerRef.current, zoom));
   }, [zoom]);
 
+  // Center camera on colony base when entering a new planet view
+  useEffect(() => {
+    if (!containerRef.current || !planet?.buildings?.length) return;
+    const base = planet.buildings[0];
+    const basePxX = base.x * CELL_SIZE * zoom;
+    const basePxY = base.y * CELL_SIZE * zoom;
+    const cx = basePxX - containerRef.current.clientWidth / 2 + (CELL_SIZE * zoom) / 2;
+    const cy = basePxY - containerRef.current.clientHeight / 2 + (CELL_SIZE * zoom) / 2;
+    setCamera(clampCamera({ x: cx, y: cy }, containerRef.current, zoom));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planet?.id, zoom]);
+
   if (!planet) {
     return (
       <div className="fixed inset-0 bg-black flex items-center justify-center">
@@ -157,7 +184,6 @@ export default function PlanetView() {
   }
 
   const player = empires.find((e) => e.id === playerId);
-  const isOwned = planet.owner === playerId;
   const btMap = new Map(buildingTypes.map((b) => [b.id, b]));
 
   const map = planet.gridMap;
@@ -244,8 +270,9 @@ export default function PlanetView() {
   }, [camera, zoom, isDragging]);
 
   const handleMouseUp = useCallback((e: React.MouseEvent) => {
-    if (!isDragging) return;
-    setIsDragging(false);
+    if (e.button !== 0) return;
+    const wasDragging = isDragging;
+    if (isDragging) setIsDragging(false);
 
     const dx = e.clientX - mouseDownPos.current.x;
     const dy = e.clientY - mouseDownPos.current.y;
@@ -259,11 +286,11 @@ export default function PlanetView() {
       const gridX = Math.floor((mx + camera.x) / (CELL_SIZE * zoom));
       const gridY = Math.floor((my + camera.y) / (CELL_SIZE * zoom));
       if (gridX >= 0 && gridY >= 0 && gridX < MAP_SIZE && gridY < MAP_SIZE && canPlaceAt(gridX, gridY)) {
-        queueBuilding(planet.id, bt.id, gridX, gridY);
-        setSelectedBuildingType(null);
+        const ok = startBuilding(planet.id, bt.id, gridX, gridY);
+        if (ok) setSelectedBuildingType(null);
       }
     }
-  }, [isDragging, selectedBuildingType, bt, camera, zoom, queueBuilding, planet, canPlaceAt]);
+  }, [isDragging, selectedBuildingType, bt, camera, zoom, startBuilding, planet, canPlaceAt]);
 
   const handleWheel = useCallback((e: React.WheelEvent) => {
     e.preventDefault();
@@ -324,6 +351,33 @@ export default function PlanetView() {
           </div>
         </div>
         <div className="flex items-center gap-3">
+          {isOwned && (
+            <>
+              <button
+                onClick={() => setBuildMenuOpen(true)}
+                className="px-3 py-1 bg-yellow-700 hover:bg-yellow-600 rounded text-sm font-bold text-white transition"
+              >
+                🔨 Build
+              </button>
+              {planet.researchLab && (
+                <button
+                  onClick={() => setLabDialogOpen(true)}
+                  className="px-3 py-1 bg-purple-700 hover:bg-purple-600 rounded text-sm font-bold text-white transition"
+                >
+                  🔬 Research Lab
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  buyScanDrone(planet!.id);
+                }}
+                className="px-3 py-1 bg-cyan-700 hover:bg-cyan-600 rounded text-sm font-bold text-white transition"
+                title="100 BC per probe"
+              >
+                🛰️ Buy Scan Probe (100 BC)
+              </button>
+            </>
+          )}
           <div className="text-xs text-gray-400">
             {isOwned ? 'Colony of ' + player?.name : planet.owner ? 'Enemy Colony' : 'Uninhabited'}
           </div>
@@ -363,8 +417,12 @@ export default function PlanetView() {
               height={MAP_SIZE * CELL_SIZE}
               style={{ width: '100%', height: '100%', imageRendering: 'pixelated' }}
             />
-            <FogOfWar exploredMap={planet.exploredMap} cellSize={CELL_SIZE} zoom={zoom} />
-            <ScanDroneLayer drone={planet.scanDrone} zoom={zoom} />
+            <FogOfWar exploredMap={planet.exploredMap} fogProgress={planet.fogProgress} cellSize={CELL_SIZE} zoom={zoom} />
+            <ScanDroneLayer
+              drones={[planet.scanDrone, ...(planet.scanDrones || [])].filter(Boolean) as ScanDrone[]}
+              zoom={zoom}
+              onTick={handleDroneTick}
+            />
           </div>
 
           {/* Creatures overlay */}
@@ -376,6 +434,15 @@ export default function PlanetView() {
             zoom={zoom}
             camera={camera}
             onSelect={setSelectedCreature}
+          />
+
+          {/* Biologists overlay */}
+          <BiologistLayer
+            biologists={planet.biologists || []}
+            creatures={planet.creatures || []}
+            gridMap={planet.gridMap}
+            zoom={zoom}
+            onRevealFog={(x, y) => revealFogAt(planet.id, x, y)}
           />
 
           {/* hover overlay */}
@@ -451,45 +518,87 @@ export default function PlanetView() {
               ))}
             </div>
 
-            {/* Construction queue */}
-            {(planet.planetBuildQueue || []).length > 0 && (
+            {/* Real-time build progress */}
+            {(planet.buildProgress || []).length > 0 && (
               <div className="mt-4">
-                <div className="text-xs font-bold text-blue-300 mb-1">Build Queue:</div>
+                <div className="text-xs font-bold text-blue-300 mb-1">Building Now:</div>
                 <div className="space-y-2">
-                  {(planet.planetBuildQueue || []).map((item) => {
+                  {(planet.buildProgress || []).map((item) => {
                     const btype = btMap.get(item.buildingTypeId);
-                    const pct = queuePercent(item);
+                    const pct = item.progress;
+                    const isPaused = item.status === 'paused';
                     return (
-                      <div key={item.id} className="bg-black/40 rounded p-2 border border-gray-800">
+                      <div key={item.id} className={`bg-black/40 rounded p-2 border ${isPaused ? 'border-gray-700' : 'border-gray-800'}`}>
                         <div className="flex justify-between items-center mb-1">
                           <span className="text-xs font-bold text-white">{btype?.name || item.buildingTypeId}</span>
-                          <span className="text-[10px] text-gray-400 font-mono">{Math.round(item.bcInvested)}/{item.bcTotal} BC</span>
+                          <span className="text-[10px] text-gray-400 font-mono">
+                            {isPaused ? '⏸ PAUSED' : `${pct.toFixed(1)}%`}
+                          </span>
                         </div>
                         <div className="w-full h-1.5 bg-gray-800 rounded-full overflow-hidden mb-1">
-                          <div className="h-full bg-green-500 rounded-full transition-all duration-500" style={{ width: `${pct}%` }} />
+                          <div
+                            className={`h-full rounded-full transition-all duration-100 ${isPaused ? 'bg-yellow-600' : 'bg-green-500'}`}
+                            style={{ width: `${pct}%` }}
+                          />
                         </div>
                         <div className="flex justify-between text-[10px]">
-                          <span className="text-gray-500">{pct.toFixed(1)}%</span>
-                          <span className="text-yellow-400">{item.turnsRemaining} turns</span>
+                          <span className="text-gray-500">{item.costSpent} BC spent</span>
+                          <span className="text-yellow-400">{btype?.buildTimeSeconds || '?'}s total</span>
                         </div>
-                        <button
-                          onClick={() => cancelBuilding(planet.id, item.id)}
-                          className="mt-1 text-[10px] text-red-400 hover:text-red-300 underline"
-                        >
-                          Cancel
-                        </button>
+                        <div className="flex gap-2 mt-1">
+                          <button
+                            onClick={() => pauseBuild(planet.id, item.id)}
+                            className="text-[10px] text-yellow-400 hover:text-yellow-300 underline"
+                          >
+                            {isPaused ? 'Resume' : 'Pause'}
+                          </button>
+                          <button
+                            onClick={() => cancelBuild(planet.id, item.id)}
+                            className="text-[10px] text-red-400 hover:text-red-300 underline"
+                          >
+                            Cancel
+                          </button>
+                        </div>
                       </div>
                     );
                   })}
                 </div>
               </div>
             )}
+
+            <div className="mt-2 text-[10px] text-gray-500">
+              Credits: <span className="text-yellow-400">{player?.credits || 0}</span> BC
+            </div>
           </div>
         </div>
       </div>
 
+      <BuildMenuDialog
+        open={buildMenuOpen}
+        buildingTypes={buildingTypes}
+        ownedBuildings={(planet.buildings || []).map((b) => b.typeId)}
+        credits={player?.credits || 0}
+        researchedTechIds={player?.technologies || []}
+        onSelect={(id) => setSelectedBuildingType(id)}
+        onClose={() => setBuildMenuOpen(false)}
+      />
+
       {/* Creature inspection dialog */}
       <CreatureDialog creature={selectedCreature} onClose={() => setSelectedCreature(null)} />
+
+      {/* Research Lab dialog */}
+      {labDialogOpen && planet.researchLab && (
+        <ResearchLabDialog
+          planet={planet}
+          onClose={() => setLabDialogOpen(false)}
+          onSetSpecialization={(spec) => setLabSpecialization(planet.id, spec)}
+          onUpgrade={() => upgradeLab(planet.id)}
+          onHireBiologist={() => hireBiologist(planet.id)}
+          onHirePhysicist={() => hirePhysicist(planet.id)}
+          onSendBiologist={(bioId) => sendBiologistToGather(planet.id, bioId)}
+          onRecallBiologist={(bioId) => recallBiologist(planet.id, bioId)}
+        />
+      )}
     </div>
   );
 }

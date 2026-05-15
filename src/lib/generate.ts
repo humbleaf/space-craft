@@ -1,5 +1,7 @@
 import { Planet, PlanetType, PlanetSize, PlanetRichness, StarSystem, Technology, ShipDesign, Empire, Leader } from './types';
 import { generateCreaturesForPlanet } from './creatures';
+import { generateLandScanPath } from './scan-drone';
+import { TECH_TREES as FULL_TECH_TREES } from './tech-tree';
 
 const PLANET_NAMES = [
   'Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Theta', 'Iota', 'Kappa',
@@ -495,28 +497,7 @@ function generateStarSystem(id: string, name: string, x: number, y: number, z: n
   };
 }
 
-const TECH_TREES: Technology[] = [
-  { id: 'comp-1', name: 'Electronic Computer', category: 'Computer', level: 1, cost: 50, description: '+10% research', effects: { researchBonus: 10 }, researched: false, researching: false, progress: 0 },
-  { id: 'comp-2', name: 'Optronic Computer', category: 'Computer', level: 2, cost: 150, description: '+20% research', effects: { researchBonus: 20 }, researched: false, researching: false, progress: 0 },
-  { id: 'comp-3', name: 'Positronic Computer', category: 'Computer', level: 3, cost: 400, description: '+30% research', effects: { researchBonus: 30 }, researched: false, researching: false, progress: 0 },
-  { id: 'cons-1', name: 'Reinforced Hull', category: 'Construction', level: 1, cost: 50, description: '+25% hull points', effects: { hullBonus: 25 }, researched: false, researching: false, progress: 0 },
-  { id: 'cons-2', name: 'Titanium Armor', category: 'Construction', level: 2, cost: 150, description: '+50% hull points', effects: { hullBonus: 50 }, researched: false, researching: false, progress: 0 },
-  { id: 'cons-3', name: 'Tritanium Armor', category: 'Construction', level: 3, cost: 400, description: '+100% hull points', effects: { hullBonus: 100 }, researched: false, researching: false, progress: 0 },
-  { id: 'force-1', name: 'Class I Shield', category: 'ForceField', level: 1, cost: 50, description: 'Basic energy shield', effects: { shieldBonus: 10 }, researched: false, researching: false, progress: 0 },
-  { id: 'force-2', name: 'Class III Shield', category: 'ForceField', level: 2, cost: 150, description: 'Improved shielding', effects: { shieldBonus: 30 }, researched: false, researching: false, progress: 0 },
-  { id: 'force-3', name: 'Class V Shield', category: 'ForceField', level: 3, cost: 400, description: 'Advanced shields', effects: { shieldBonus: 50 }, researched: false, researching: false, progress: 0 },
-  { id: 'planet-1', name: 'Controlled Environment', category: 'Planetology', level: 1, cost: 50, description: '+2 max pop', effects: { popBonus: 2 }, researched: false, researching: false, progress: 0 },
-  { id: 'planet-2', name: 'Terraforming', category: 'Planetology', level: 2, cost: 150, description: 'Improve planet type', effects: { terraform: 1 }, researched: false, researching: false, progress: 0 },
-  { id: 'planet-3', name: 'Advanced Terraforming', category: 'Planetology', level: 3, cost: 400, description: 'Major improvements', effects: { terraform: 2 }, researched: false, researching: false, progress: 0 },
-  { id: 'prop-1', name: 'Nuclear Drive', category: 'Propulsion', level: 1, cost: 50, description: 'Speed 2 parsecs/turn', effects: { speedBonus: 2 }, researched: false, researching: false, progress: 0 },
-  { id: 'prop-2', name: 'Fusion Drive', category: 'Propulsion', level: 2, cost: 150, description: 'Speed 3 parsecs/turn', effects: { speedBonus: 3 }, researched: false, researching: false, progress: 0 },
-  { id: 'prop-3', name: 'Impulse Drive', category: 'Propulsion', level: 3, cost: 400, description: 'Speed 4 parsecs/turn', effects: { speedBonus: 4 }, researched: false, researching: false, progress: 0 },
-  { id: 'weapon-1', name: 'Laser Cannon', category: 'Weapon', level: 1, cost: 50, description: '1-4 damage', effects: { damageBonus: 3 }, researched: false, researching: false, progress: 0 },
-  { id: 'weapon-2', name: 'Ion Cannon', category: 'Weapon', level: 2, cost: 150, description: '2-8 damage', effects: { damageBonus: 6 }, researched: false, researching: false, progress: 0 },
-  { id: 'weapon-3', name: 'Plasma Cannon', category: 'Weapon', level: 3, cost: 400, description: '4-16 damage', effects: { damageBonus: 12 }, researched: false, researching: false, progress: 0 },
-  { id: 'weapon-4', name: 'Fusion Beam', category: 'Weapon', level: 4, cost: 900, description: '8-32 damage', effects: { damageBonus: 24 }, researched: false, researching: false, progress: 0 },
-  { id: 'weapon-5', name: 'Anti-Matter Beam', category: 'Weapon', level: 5, cost: 2000, description: '16-64 damage', effects: { damageBonus: 48 }, researched: false, researching: false, progress: 0 },
-];
+const TECH_TREES: Technology[] = FULL_TECH_TREES;
 
 const DEFAULT_DESIGNS: ShipDesign[] = [
   {
@@ -590,6 +571,7 @@ const DEFAULT_DESIGNS: ShipDesign[] = [
     maintenance: 2,
     spaceUsed: 60,
     spaceTotal: 80,
+    requiredTechs: ['mil-2', 'mil-3', 'mil-4'],
   },
 ];
 
@@ -600,14 +582,14 @@ const DEFAULT_LEADERS: Leader[] = [
 ];
 
 const DEFAULT_BUILDING_TYPES: any[] = [
-  { id: 'colony-base', name: 'Colony Base', size: 4, cost: 60, maintenance: 0, effects: { populationCap: 2, production: 2 }, description: 'Initial colony infrastructure. Required for all new colonies.', color: '#22c55e' },
-  { id: 'hydro-farm', name: 'Hydroponic Farm', size: 1, cost: 40, maintenance: 1, effects: { food: 5 }, description: 'Produces food for colony growth.', color: '#84cc16' },
-  { id: 'automated-factory', name: 'Automated Factory', size: 4, cost: 80, maintenance: 2, effects: { production: 5, factories: 1 }, description: 'Increases industrial output and factory capacity.', color: '#64748b' },
-  { id: 'research-lab', name: 'Research Lab', size: 4, cost: 100, maintenance: 2, effects: { research: 5 }, description: 'Generates research points.', color: '#3b82f6' },
-  { id: 'marine-barracks', name: 'Marine Barracks', size: 6, cost: 120, maintenance: 2, effects: { defense: 10 }, description: 'Defensive military structure.', color: '#ef4444' },
-  { id: 'shield-generator', name: 'Planetary Shield', size: 9, cost: 200, maintenance: 3, effects: { shield: 50 }, description: 'Protects colony from orbital bombardment.', color: '#06b6d4' },
-  { id: 'missile-base', name: 'Missile Base', size: 6, cost: 150, maintenance: 2, effects: { missiles: 2 }, description: 'Launches missiles at invading fleets.', color: '#f59e0b' },
-  { id: 'stock-exchange', name: 'Stock Exchange', size: 4, cost: 180, maintenance: 3, effects: { income: 10 }, description: 'Boosts colony income.', color: '#eab308' },
+  { id: 'colony-base', name: 'Colony Base', size: 4, cost: 60, maintenance: 0, buildTimeSeconds: 0, effects: { populationCap: 2, production: 2 }, description: 'Initial colony infrastructure. Required for all new colonies.', color: '#22c55e' },
+  { id: 'hydro-farm', name: 'Hydroponic Farm', size: 1, cost: 40, maintenance: 1, buildTimeSeconds: 15, effects: { food: 5 }, description: 'Produces food for colony growth.', color: '#84cc16' },
+  { id: 'automated-factory', name: 'Automated Factory', size: 4, cost: 80, maintenance: 2, buildTimeSeconds: 25, effects: { production: 5, factories: 1 }, description: 'Increases industrial output and factory capacity.', color: '#64748b' },
+  { id: 'research-lab', name: 'Research Lab', size: 4, cost: 100, maintenance: 2, buildTimeSeconds: 30, effects: { research: 5 }, description: 'Generates research points and unlocks specialization trees.', color: '#a855f7', prerequisite: null },
+  { id: 'marine-barracks', name: 'Marine Barracks', size: 6, cost: 120, maintenance: 2, buildTimeSeconds: 35, effects: { defense: 10 }, description: 'Defensive military structure.', color: '#ef4444' },
+  { id: 'shield-generator', name: 'Planetary Shield', size: 9, cost: 200, maintenance: 3, buildTimeSeconds: 50, effects: { shield: 50 }, description: 'Protects colony from orbital bombardment.', color: '#06b6d4' },
+  { id: 'missile-base', name: 'Missile Base', size: 6, cost: 150, maintenance: 2, buildTimeSeconds: 40, effects: { missiles: 2 }, description: 'Launches missiles at invading fleets.', color: '#f59e0b' },
+  { id: 'stock-exchange', name: 'Stock Exchange', size: 4, cost: 180, maintenance: 3, buildTimeSeconds: 45, effects: { income: 10 }, description: 'Boosts colony income.', color: '#eab308' },
 ];
 
 export function generateGalaxy(size: 'Small' | 'Medium' | 'Large' | 'Huge' = 'Medium', numPlayers: number = 4) {
@@ -679,6 +661,7 @@ export function generateGalaxy(size: 'Small' | 'Medium' | 'Large' | 'Huge' = 'Me
     homePlanet.scanDrone = {
       x: baseX, y: baseY,
       pathStep: 0, cycleCount: 0, range: 5, active: true,
+      path: generateLandScanPath(baseX, baseY, homePlanet.gridMap || []),
     };
 
     const personalities = ['Agressive', 'Pacifist', 'Expansionist', 'Technologist', 'Industrialist'] as const;
@@ -692,6 +675,9 @@ export function generateGalaxy(size: 'Small' | 'Medium' | 'Large' | 'Huge' = 'Me
       credits: 100,
       bcPerTurn: homePlanet.population,
       researchPoints: homePlanet.population,
+      rpPool: homePlanet.population,
+      researchingTechId: null,
+      researchingProgress: 0,
       planets: [homePlanet.id],
       ships: [],
       technologies: [],

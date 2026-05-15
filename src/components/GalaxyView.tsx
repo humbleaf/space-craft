@@ -1,60 +1,17 @@
 'use client';
 
 import { useRef, useMemo, useState, useEffect } from 'react';
-import { Canvas, useFrame, useLoader } from '@react-three/fiber';
-import { OrbitControls, Stars, Line, Html } from '@react-three/drei';
+import { Canvas, useFrame } from '@react-three/fiber';
+import { Stars, Line, Html, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { useGameStore } from '@/lib/store';
 import { Planet } from '@/lib/types';
-
-/* ------------------------------------------------------------------ */
-/*  Ship model — loaded once, shared across all ships                 */
-/* ------------------------------------------------------------------ */
-
-let cachedScene: THREE.Group | null = null;
-let loadPromise: Promise<THREE.Group> | null = null;
-
-function loadShipModel(): Promise<THREE.Group> {
-  if (cachedScene) return Promise.resolve(cachedScene);
-  if (loadPromise) return loadPromise;
-
-  const loader = new GLTFLoader();
-  loadPromise = new Promise((resolve, reject) => {
-    loader.load(
-      '/models/Spaceship.glb',
-      (gltf) => {
-        cachedScene = gltf.scene;
-        resolve(gltf.scene);
-      },
-      undefined,
-      (err) => {
-        console.error('[GalaxyView] Failed to load Spaceship.glb:', err);
-        reject(err);
-      }
-    );
-  });
-
-  return loadPromise;
-}
-
-function useShipModel() {
-  const [scene, setScene] = useState<THREE.Group | null>(cachedScene);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    if (cachedScene) return;
-    loadShipModel()
-      .then((s) => setScene(s))
-      .catch(() => setFailed(true));
-  }, []);
-
-  return { scene, failed };
-}
-
-/* ------------------------------------------------------------------ */
-/*  Components                                                        */
-/* ------------------------------------------------------------------ */
+import {
+  useShipModel,
+  cloneShipModel,
+  applyShipHullMaterial,
+} from '@/lib/ship-model';
+import ShipContextMenu, { type ShipMenuAnchor } from './ShipContextMenu';
 
 function ShipRouteLine({ ship, systems }: {
   ship: { id: string; x: number; y: number; z: number; status: string; destination: string | null };
@@ -80,36 +37,33 @@ function ShipFallback({ color = '#9ccc65', isSelected }: { color?: string; isSel
     <mesh>
       <coneGeometry args={[0.15, 0.3, 4]} />
       <meshStandardMaterial
-        color={color}
+        color="#9aa3ad"
         emissive={color}
-        emissiveIntensity={isSelected ? 1.0 : 0.35}
-        metalness={0.6}
-        roughness={0.4}
+        emissiveIntensity={isSelected ? 0.2 : 0.06}
+        metalness={0.88}
+        roughness={0.38}
+        flatShading
       />
     </mesh>
   );
 }
 
-function EmissiveShip({ model, color, isSelected }: { model: THREE.Group; color: string; isSelected?: boolean }) {
+function HullShip({ model, color, isSelected, isMoving }: {
+  model: THREE.Group;
+  color: string;
+  isSelected?: boolean;
+  isMoving?: boolean;
+}) {
   const ref = useRef<THREE.Group>(null);
 
   useEffect(() => {
-    if (!ref.current) return;
-    ref.current.traverse((child) => {
-      if ((child as THREE.Mesh).isMesh) {
-        const mesh = child as THREE.Mesh;
-        const mat = mesh.material as THREE.MeshStandardMaterial;
-        if (mat) {
-          // preserve original diffuse base — only tint emissive slightly
-          mat.emissive = new THREE.Color(color);
-          mat.emissiveIntensity = isSelected ? 1.0 : 0.35;
-          // lower roughness so surface catches ambient/star light better
-          mat.roughness = Math.min(mat.roughness || 0.8, 0.4);
-          mat.metalness = Math.max(mat.metalness || 0.0, 0.6);
-        }
-      }
+    applyShipHullMaterial(model, {
+      accentColor: color,
+      variant: 'galaxy',
+      isSelected,
+      isMoving,
     });
-  }, [color, isSelected]);
+  }, [model, color, isSelected, isMoving]);
 
   return <primitive ref={ref} object={model} />;
 }
@@ -121,34 +75,29 @@ function ShipMesh({ ship, systems, onClick, isSelected }: {
   isSelected: boolean;
 }) {
   const { scene, failed } = useShipModel();
-  const cloned = useMemo(() => scene?.clone() ?? null, [scene]);
+  const cloned = useMemo(() => (scene ? cloneShipModel(scene) : null), [scene]);
   const isMoving = ship.status === 'moving';
   const color = isSelected ? '#ff4444' : isMoving ? '#4fc3f7' : '#9ccc65';
 
-  // face destination when moving
   const target = isMoving ? systems.find(s => s.id === ship.destination) : null;
   const rotation = useMemo(() => {
     if (!target) return [0, 0, 0];
     const dx = target.x - ship.x;
     const dz = target.z - ship.z;
-    const angleY = Math.atan2(dx, dz); // face direction of travel
+    const angleY = Math.atan2(dx, dz);
     return [0, angleY, 0];
   }, [target, ship.x, ship.z]);
 
   return (
-    <group position={[ship.x, ship.y + 1.0, ship.z]} rotation={rotation as any}>
+    <group position={[ship.x, ship.y + 1.0, ship.z]} rotation={rotation as [number, number, number]}>
       <group scale={0.12}>
         {cloned && !failed ? (
-          <EmissiveShip model={cloned} color={color} isSelected={isSelected} />
+          <HullShip model={cloned} color={color} isSelected={isSelected} isMoving={isMoving} />
         ) : (
           <ShipFallback color={color} isSelected={isSelected} />
         )}
       </group>
-      {/* invisible click-catcher sphere so tiny ships are clickable from any angle */}
-      <mesh
-        onClick={(e) => { e.stopPropagation(); onClick(e); }}
-        visible={false}
-      >
+      <mesh onClick={(e) => { e.stopPropagation(); onClick(e); }} visible={false}>
         <sphereGeometry args={[1.2, 8, 8]} />
         <meshBasicMaterial transparent opacity={0} />
       </mesh>
@@ -168,8 +117,6 @@ function ShipMesh({ ship, systems, onClick, isSelected }: {
     </group>
   );
 }
-
-/* ------------------------------------------------------------------ */
 
 function StarMesh({ system, onClick, isSelected, isOwned, ownerColor }: {
   system: { id: string; x: number; y: number; z: number; size: number; color: string; name: string; owner: string | null; planets: Planet[] };
@@ -236,6 +183,7 @@ function GridLines({ range }: { range: number }) {
 
 function CameraFocus() {
   const cameraTarget = useGameStore((s) => s.cameraTarget);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const controlsRef = useRef<any>(null);
 
   useFrame(() => {
@@ -271,7 +219,11 @@ function SceneBackground({ onClick }: { onClick: () => void }) {
   );
 }
 
-function GalaxyScene() {
+function GalaxyScene({
+  onShipClick,
+}: {
+  onShipClick: (shipId: string, e: THREE.Event) => void;
+}) {
   const state = useGameStore();
   const {
     systems, selectedSystem, selectedShips, empires, selectSystem,
@@ -281,7 +233,7 @@ function GalaxyScene() {
 
   const playerShips = ships.filter(s => s.owner === playerId);
 
-  const handleStarClick = (systemId: string, isMulti: boolean) => {
+  const handleStarClick = (systemId: string) => {
     const system = systems.find(s => s.id === systemId);
     if (selectedShips.length > 0) {
       const arrivedSystem = systems.find(s => s.id === systemId);
@@ -309,11 +261,12 @@ function GalaxyScene() {
         return (
           <group key={system.id}>
             <StarMesh
-              system={system as any}
+              system={system as Parameters<typeof StarMesh>[0]['system']}
               onClick={(e) => {
-                const native = (e as any).nativeEvent;
+                const native = (e as unknown as { nativeEvent?: MouseEvent }).nativeEvent;
                 const isMulti = native?.shiftKey || native?.metaKey || native?.ctrlKey;
-                handleStarClick(system.id, isMulti);
+                if (!isMulti) handleStarClick(system.id);
+                else handleStarClick(system.id);
               }}
               isSelected={selectedSystem === system.id}
               isOwned={system.owner !== null}
@@ -324,13 +277,10 @@ function GalaxyScene() {
               const orbitR = system.size + 0.8 + i * 0.25;
               return (
                 <group key={planet.id} position={[Math.cos(angle)*orbitR, 0, Math.sin(angle)*orbitR]}>
-                  <mesh
-                    onClick={(e) => { e.stopPropagation(); selectPlanet(planet.id); }}
-                  >
+                  <mesh onClick={(e) => { e.stopPropagation(); selectPlanet(planet.id); }}>
                     <sphereGeometry args={[0.08, 8, 8]} />
                     <meshStandardMaterial color="#44aa88" emissive="#113322" emissiveIntensity={0.3} />
                   </mesh>
-                  {/* large invisible click-catcher for distant planets */}
                   <mesh onClick={(e) => { e.stopPropagation(); selectPlanet(planet.id); }} visible={false}>
                     <sphereGeometry args={[0.6, 8, 8]} />
                     <meshBasicMaterial transparent opacity={0} />
@@ -348,12 +298,7 @@ function GalaxyScene() {
           <ShipMesh
             ship={ship}
             systems={systems}
-            onClick={(e) => {
-              const native = (e as any).nativeEvent;
-              const isMulti = native?.shiftKey || native?.metaKey || native?.ctrlKey;
-              toggleSelectShip(ship.id, isMulti);
-              setCameraTarget([ship.x, ship.y, ship.z]);
-            }}
+            onClick={(e) => onShipClick(ship.id, e)}
             isSelected={selectedShips.includes(ship.id)}
           />
         </group>
@@ -363,12 +308,55 @@ function GalaxyScene() {
 }
 
 export default function GalaxyView() {
+  const { playerId, selectedShips, toggleSelectShip, setCameraTarget } = useGameStore();
+  const [menuAnchor, setMenuAnchor] = useState<ShipMenuAnchor | null>(null);
+  const [menuShipId, setMenuShipId] = useState<string | null>(null);
+
+  const handleShipClick = (shipId: string, e: THREE.Event) => {
+    const native = (e as unknown as { nativeEvent?: MouseEvent }).nativeEvent;
+    const isMulti = native?.shiftKey || native?.metaKey || native?.ctrlKey;
+
+    if (selectedShips.length > 0 && isMulti) {
+      toggleSelectShip(shipId, true);
+      setMenuAnchor(null);
+      setMenuShipId(null);
+      return;
+    }
+
+    if (selectedShips.length > 0 && !isMulti && selectedShips.includes(shipId) && selectedShips.length > 1) {
+      toggleSelectShip(shipId, false);
+      return;
+    }
+
+    toggleSelectShip(shipId, false);
+    const ship = useGameStore.getState().ships.find((s) => s.id === shipId);
+    if (ship) setCameraTarget([ship.x, ship.y, ship.z]);
+
+    if (native && shipId) {
+      const shipData = useGameStore.getState().ships.find((s) => s.id === shipId);
+      if (shipData?.owner === playerId) {
+        setMenuAnchor({ x: native.clientX, y: native.clientY });
+        setMenuShipId(shipId);
+      }
+    }
+  };
+
+  const closeMenu = () => {
+    setMenuAnchor(null);
+    setMenuShipId(null);
+  };
+
   return (
-    <div className="w-full h-full" data-testid="galaxy-view">
+    <div className="w-full h-full relative" data-testid="galaxy-view">
       <Canvas camera={{ position: [0, 20, 30], fov: 60, near: 0.1, far: 200 }}>
-        <GalaxyScene />
+        <GalaxyScene onShipClick={handleShipClick} />
         <CameraFocus />
       </Canvas>
+      <ShipContextMenu
+        anchor={menuAnchor}
+        shipId={menuShipId}
+        onClose={closeMenu}
+      />
     </div>
   );
 }

@@ -35,6 +35,8 @@ export default function CreatureLayer({ creatures, territories, gridMap, explore
   });
 
   const timersRef = useRef<Map<string, number>>(new Map());
+  const creaturesRef = useRef<Creature[]>(creatures);
+  creaturesRef.current = creatures;
 
   // Initialize/update positions when planet changes
   useEffect(() => {
@@ -42,9 +44,10 @@ export default function CreatureLayer({ creatures, territories, gridMap, explore
     for (const c of creatures) m.set(c.id, { x: c.x, y: c.y });
     setPositions(m);
     timersRef.current.clear();
-  }, [creatures]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [creatures.map(c => c.id + ',' + c.x + ',' + c.y).join('|')]);
 
-  // Movement animation loop
+  // Movement animation loop — reads creatures via ref so effect doesn't restart on every store update
   useEffect(() => {
     if (!gridMap || creatures.length === 0) return;
 
@@ -54,17 +57,16 @@ export default function CreatureLayer({ creatures, territories, gridMap, explore
     const interval = setInterval(() => {
       setPositions(prev => {
         const next = new Map(prev);
-        for (const creature of creatures) {
+        for (const creature of creaturesRef.current) {
           const pos = next.get(creature.id);
           if (!pos) continue;
 
           const typeDef = typeMap.get(creature.typeId);
           const creatureSize = creature.size || 1;
 
-          // Larger creatures move slower: base 2-10s, multiplied by size
           let timer = timersRef.current.get(creature.id) || 0;
           timer += 1;
-          const baseInterval = 2 + Math.floor(Math.random() * 9); // 2-10
+          const baseInterval = 2 + Math.floor(Math.random() * 9);
           const intervalSeconds = baseInterval * creatureSize;
           if (timer < intervalSeconds) {
             timersRef.current.set(creature.id, timer);
@@ -72,16 +74,13 @@ export default function CreatureLayer({ creatures, territories, gridMap, explore
           }
           timersRef.current.set(creature.id, 0);
 
-          // Pick a random direction: N, S, E, W
           const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
           const [dx, dy] = dirs[Math.floor(Math.random() * dirs.length)];
           const nx = pos.x + dx;
           const ny = pos.y + dy;
 
-          // Must stay on land
           if (!isLand(gridMap, nx, ny)) continue;
 
-          // Territory-bound creatures must stay in their territory
           if (typeDef?.hasTerritory) {
             const t = findTerritory(territories, nx, ny);
             if (!t || t.typeId !== creature.typeId) continue;
@@ -94,7 +93,8 @@ export default function CreatureLayer({ creatures, territories, gridMap, explore
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [creatures, gridMap, territories]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gridMap, territories]);
 
   // Build lookup for type defs
   const typeMap = useMemo(() => {
@@ -156,7 +156,10 @@ export default function CreatureLayer({ creatures, territories, gridMap, explore
           <div
             key={creature.id}
             onMouseDown={(e) => e.stopPropagation()}
-            onClick={(e) => handleCreatureClick(e, creature)}
+            onMouseUp={(e) => {
+              e.stopPropagation();
+              handleCreatureClick(e, creature);
+            }}
             className="absolute cursor-pointer hover:brightness-125 transition"
             style={{
               left: left + padding,

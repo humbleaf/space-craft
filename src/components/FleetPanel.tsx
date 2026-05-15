@@ -9,7 +9,7 @@ export default function FleetPanel() {
   const {
     ships, empires, playerId, systems, selectedShip, selectedShips, selectShip,
     setShipDestination, buildShip, shipDesigns, viewedSystem, setViewedSystem,
-    discoveredSystems
+    discoveredSystems, enterPilotMode,
   } = useGameStore();
 
   const player = empires.find(e => e.id === playerId);
@@ -145,6 +145,15 @@ export default function FleetPanel() {
             {selectedShipData && (
               <div className="border border-yellow-700/50 bg-yellow-900/10 rounded p-3 mt-3">
                 <h3 className="text-sm font-bold text-yellow-300 mb-2">Assign Mission: {selectedShipData.name}</h3>
+                <button
+                  type="button"
+                  data-testid="fleet-pilot-btn"
+                  disabled={selectedShipData.status === 'moving'}
+                  onClick={() => enterPilotMode(selectedShipData.id)}
+                  className="w-full mb-2 py-2 bg-cyan-900/40 hover:bg-cyan-800/50 border border-cyan-700/50 text-cyan-200 text-xs font-bold rounded disabled:opacity-40"
+                >
+                  ▶ Pilot Ship
+                </button>
                 {selectedShipData.status === 'moving' ? (
                   <div className="text-xs text-gray-400 mb-2">
                     <span className="text-blue-400">Moving</span> to{' '}

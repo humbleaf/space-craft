@@ -266,12 +266,47 @@ generateTerrainMap(seed):
 - Must be within 128×128 bounds
 - Invalid tiles show red preview box; valid tiles show yellow
 
-**Right Panel:**
+|**Right Panel:**
 - Lists all 8 building types with cost, size, maintenance
 - Click a building to enter placement mode
 - Shows "Cancel placement" button when in placement mode
 - Displays active construction queue with progress bars
 - Each queue item shows: name, BC invested/total, % complete, turns remaining, Cancel button
+
+---
+
+### 4.4b Fog of War & Scan Drone (`src/components/FogOfWar.tsx`, `src/components/ScanDroneLayer.tsx`, `src/lib/scan-drone.ts`)
+
+**What it does:**
+- Covers unexplored planet tiles with a dark overlay
+- Scan drone autonomously explores land tiles in real time, revealing fog
+- Drone behavior mimics creature AI — not turn-based
+
+**Exploration Model:**
+- `exploredMap: boolean[][]` on each planet (128×128, default all `false`)
+- `ScanDrone` tracks position, exploration radius, and active state
+- `revealAround(exploredMap, cx, cy, radius)` — circular reveal within `range` cells
+
+**Scan Drone Movement (Real-Time):**
+- `ScanDroneLayer` runs `setInterval(() => onTick(), 500)` — 2 steps/second, independent of turns
+- `getNextScanDroneStepRandom()` picks random N/S/E/W land neighbors
+- **70% bias** toward directions with most unexplored tiles (fog-seeking)
+- **30% pure random** — organic, unpredictable paths like creatures
+- Stays on land only (skips water tiles automatically)
+
+**Visual Design:**
+- Organic breathing blob body (CSS `border-radius` morphing, `scale` animation)
+- Inner white core with pulse glow
+- Expanding scan ripple ring (3s cycle, fading outward)
+- Cyan/teal color scheme (#00e5ff)
+
+**Key Files:**
+| File | Role |
+|------|------|
+| `src/lib/scan-drone.ts` | `getNextScanDroneStepRandom`, `revealAround`, `createScanDrone` |
+| `src/components/ScanDroneLayer.tsx` | Real-time tick interval, organic visual rendering |
+| `src/components/FogOfWar.tsx` | Dark overlay on unexplored tiles |
+| `src/lib/store.ts` | `advanceScanDroneStep()` action — called by layer tick |
 
 ---
 

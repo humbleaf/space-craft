@@ -6,6 +6,102 @@ export type PlanetType = 'Toxic' | 'Radiated' | 'Barren' | 'Desert' | 'Tundra' |
 export type PlanetSize = 'Tiny' | 'Small' | 'Medium' | 'Large' | 'Huge';
 export type PlanetRichness = 'Ultra Poor' | 'Poor' | 'Abundant' | 'Rich' | 'Ultra Rich';
 
+export interface BuildProgress {
+  id: string;
+  buildingTypeId: string;
+  targetX: number;
+  targetY: number;
+  progress: number;
+  rate: number;
+  costTotal: number;
+  costSpent: number;
+  status: 'building' | 'paused' | 'completed';
+  startedAt: number;
+}
+
+export type LabSpecialization = 'biology' | 'physics' | null;
+
+export interface ResearchProject {
+  id: string;
+  name: string;
+  category: 'biology' | 'physics' | 'general';
+  progress: number;
+  cost: number;
+  timeSeconds: number;
+  effect: string;
+  prerequisites: string[];
+  requiresSamples: boolean;
+  completed: boolean;
+}
+
+export interface ResearchLabData {
+  level: number;
+  specialization: LabSpecialization;
+  upgradeProgress: number;
+  upgradeCost: number;
+  unlockedTechs: string[];
+  activeProjects: ResearchProject[];
+  completedProjects: string[];
+  specimenInventory?: CreatureSample[];
+  discoveredCreatures?: string[];
+}
+
+export interface CreatureTrait {
+  name: string;
+  value: number;
+  description: string;
+}
+
+export interface CreatureSample {
+  creatureId: string;
+  creatureTypeId: string;
+  dnaHash: string;
+  traits: CreatureTrait[];
+  quality: number;
+  collectedAt: number;
+}
+
+export interface Biologist {
+  id: string;
+  name: string;
+  level: number;
+  xp: number;
+  currentPlanetId: string;
+  status: 'idle' | 'collecting' | 'walking' | 'studying' | 'following';
+  samples: CreatureSample[];
+  discoveredCreatures: string[];
+  currentTarget: string | null;
+  followTarget?: string | null;
+  x: number;
+  y: number;
+  path?: { x: number; y: number }[];
+  pathIndex?: number;
+  studyTimer?: number;
+}
+
+export interface Physicist {
+  id: string;
+  name: string;
+  level: number;
+  xp: number;
+  currentPlanetId: string;
+  status: 'idle' | 'researching';
+  currentProject: string | null;
+}
+
+export interface CodexEntry {
+  id: string;
+  name: string;
+  type: string;
+  planetTypes: PlanetType[];
+  firstDiscoveredOn: string;
+  discoveredBy: string;
+  dnaSequence: string;
+  traits: { name: string; value: number; description: string }[];
+  lore: string;
+  imageSeed: number;
+}
+
 export interface Planet {
   id: string;
   name: string;
@@ -35,14 +131,21 @@ export interface Planet {
   growthRate: number;
   buildQueue: BuildQueueItem[];
   planetBuildQueue: PlanetBuildQueueItem[];
+  buildProgress?: BuildProgress[];
   buildings: Building[];
+  researchLab?: ResearchLabData;
+  biologists?: Biologist[];
+  physicists?: Physicist[];
+  codex?: CodexEntry[];
   gridCols: number;
   gridRows: number;
   gridMap?: (0 | 1 | 2 | 3)[][]; // 0=water, 1=grassland, 2=desert, 3=mountain
   creatures?: Creature[];
   creatureTerritories?: CreatureTerritory[];
   exploredMap?: boolean[][]; // fog of war: false = unexplored
+  fogProgress?: number[][];
   scanDrone?: ScanDrone;
+  scanDrones?: ScanDrone[];
 }
 
 export type BuildingSize = 1 | 4 | 6 | 8 | 9;
@@ -53,6 +156,8 @@ export interface BuildingType {
   size: BuildingSize;
   cost: number;
   maintenance: number;
+  buildTimeSeconds?: number;
+  prerequisite?: string | null;
   effects: Record<string, number>;
   description: string;
   color: string;
@@ -105,7 +210,7 @@ export type TechLevel = 1 | 2 | 3 | 4 | 5 | 6;
 export interface Technology {
   id: string;
   name: string;
-  category: TechCategory;
+  category: TechCategory | string;
   level: TechLevel;
   cost: number;
   description: string;
@@ -113,6 +218,9 @@ export interface Technology {
   researched: boolean;
   researching: boolean;
   progress: number;
+  icon?: string;
+  prerequisites?: string[];
+  unlocks?: { features?: string[]; buildings?: string[] };
 }
 
 export type ShipClass = 'Frigate' | 'Destroyer' | 'Cruiser' | 'Battleship' | 'Titan' | 'DoomStar';
@@ -135,6 +243,7 @@ export interface ShipDesign {
   maintenance: number;
   spaceUsed: number;
   spaceTotal: number;
+  requiredTechs?: string[];
 }
 
 export interface WeaponSlot {
@@ -152,6 +261,7 @@ export interface Ship {
   x: number;
   y: number;
   z: number;
+  rotation?: [number, number, number];
   destination: string | null;
   eta: number;
   hp: number;
@@ -185,6 +295,9 @@ export interface Empire {
   credits: number;
   bcPerTurn: number;
   researchPoints: number;
+  rpPool?: number;
+  researchingTechId?: string | null;
+  researchingProgress?: number;
   planets: string[];
   ships: string[];
   technologies: string[];
@@ -215,6 +328,9 @@ export interface Creature {
     aggression: number;
   };
   description: string;
+  studied?: boolean;
+  studiedBy?: string;
+  studyProgress?: number;
 }
 
 export interface CreatureTerritory {
@@ -235,20 +351,45 @@ export interface ScanDrone {
   cycleCount: number; // how many full spiral layers completed
   range: number; // exploration radius in grid cells
   active: boolean;
+  path?: { x: number; y: number }[];
 }
 
-export type GameScreen = 
-  | 'galaxy' 
-  | 'colony' 
+export type GameScreen =
+  | 'main-menu'
+  | 'galaxy'
+  | 'colony'
   | 'planet-view'
-  | 'research' 
-  | 'ship-design' 
-  | 'fleet' 
-  | 'diplomacy' 
+  | 'research'
+  | 'ship-design'
+  | 'fleet'
+  | 'diplomacy'
   | 'leaders'
-  | 'council' 
+  | 'council'
   | 'turn-processing'
-  | 'main-menu';
+  | 'pilot';
+
+export interface PilotSession {
+  shipId: string;
+  localOrigin: { x: number; y: number; z: number };
+  hostSystemId: string | null;
+  homePlanetIndex: number;
+  homePlanetWorld: [number, number, number];
+  spawnLocal: [number, number, number];
+  orbitRadius: number;
+  orbitAltitude: number;
+}
+
+export interface PilotExitSnapshot {
+  localPosition: [number, number, number];
+  rotation: [number, number, number];
+}
+
+export interface Toast {
+  id: string;
+  message: string;
+  type: 'info' | 'success' | 'warning' | 'error';
+  duration: number;
+}
 
 export interface GameState {
   turn: number;
@@ -285,4 +426,11 @@ export interface GameState {
 
   // Building catalog
   buildingTypes: BuildingType[];
+
+  // Notifications
+  toasts: Toast[];
+
+  // Pilot mode
+  pilotedShipId: string | null;
+  pilotSession: PilotSession | null;
 }

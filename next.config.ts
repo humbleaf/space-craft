@@ -5,6 +5,13 @@ const nextConfig = {
   images: { unoptimized: true },
   output: 'export',
   distDir: 'dist',
+  transpilePackages: [
+    'three',
+    '@react-three/fiber',
+    '@react-three/drei',
+    '@react-three/postprocessing',
+    'postprocessing',
+  ],
 } as NextConfig;
 
 export default nextConfig;

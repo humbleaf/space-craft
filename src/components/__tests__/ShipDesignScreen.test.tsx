@@ -3,6 +3,8 @@ import '@testing-library/jest-dom';
 import ShipDesignScreen from '@/components/ShipDesignScreen';
 
 const mockSetScreen = jest.fn();
+const mockIsShipDesignAvailable = jest.fn();
+const mockGetAvailableShipDesigns = jest.fn();
 
 const mockState = {
   shipDesigns: [
@@ -61,20 +63,29 @@ const mockState = {
       spaceTotal: 30,
     },
   ],
+  technologies: [],
 };
 
 jest.mock('@/lib/store', () => ({
   useGameStore: jest.fn((selector) => {
+    const state = {
+      ...mockState,
+      isShipDesignAvailable: mockIsShipDesignAvailable,
+      getAvailableShipDesigns: mockGetAvailableShipDesigns,
+      setScreen: mockSetScreen,
+    };
     if (typeof selector === 'function') {
-      return selector(mockState);
+      return selector(state);
     }
-    return mockState;
+    return state;
   }),
 }));
 
 describe('ShipDesignScreen', () => {
   beforeEach(() => {
     mockSetScreen.mockClear();
+    mockIsShipDesignAvailable.mockReturnValue(true);
+    mockGetAvailableShipDesigns.mockReturnValue(mockState.shipDesigns);
   });
 
   it('renders screen title', () => {

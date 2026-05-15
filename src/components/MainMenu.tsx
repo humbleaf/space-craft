@@ -3,7 +3,7 @@
 import { useGameStore } from '@/lib/store';
 
 export default function MainMenu() {
-  const { startGame } = useGameStore();
+  const { startGame, loadGame } = useGameStore();
 
   return (
     <div className="w-screen h-screen bg-black flex flex-col items-center justify-center" data-testid="main-menu">
@@ -22,6 +22,15 @@ export default function MainMenu() {
         </button>
         <button
           data-testid="load-game-btn"
+          onClick={() => {
+            const json = typeof window !== 'undefined' ? localStorage.getItem('m3-save') : null;
+            if (json) {
+              const ok = loadGame(json);
+              if (!ok) alert('Failed to load save game');
+            } else {
+              alert('No save game found');
+            }
+          }}
           className="w-full py-3 bg-gray-900/60 hover:bg-gray-800/80 border border-gray-700 text-gray-400 rounded text-lg transition"
         >
           Load Game

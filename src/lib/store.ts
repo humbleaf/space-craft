@@ -2,10 +2,23 @@
 // src/lib/store.ts
 
 import { create } from 'zustand';
-import { GameState, Empire, StarSystem, Ship, ShipDesign, Leader, Technology, Planet } from './types';
+import {
+  GameState,
+  Empire,
+  StarSystem,
+  Ship,
+  ShipDesign,
+  Leader,
+  Technology,
+  Planet,
+  Toast,
+  LabSpecialization,
+  PilotExitSnapshot,
+} from './types';
 import { generateGalaxy } from './generate';
 import { generateSpiralPath, revealAround } from './scan-drone';
 import { processPlanetTurn, previewPlanetOutput } from './economy';
+import { createRealtimeActions } from './store-realtime-actions';
 
 const COLORS = ['#00aaff', '#ff6600', '#00cc00', '#ff00ff'];
 const RACES = ['Human', 'Meklar', 'Psilon', 'Silicoid'];
@@ -52,6 +65,35 @@ type GameStore = GameState & {
   colonizePlanet: (shipId: string, planetId: string) => void;
   queueBuilding: (planetId: string, buildingTypeId: string, x: number, y: number) => void;
   cancelBuilding: (planetId: string, queueItemId: string) => void;
+  addToast: (message: string, type?: Toast['type'], duration?: number) => void;
+  removeToast: (id: string) => void;
+  tickEconomy: (dt: number) => void;
+  tickResearch: (dt: number) => void;
+  tickBuildings: (dt: number) => void;
+  startBuilding: (planetId: string, buildingTypeId: string, x: number, y: number) => boolean;
+  cancelBuild: (planetId: string, buildId: string) => void;
+  pauseBuild: (planetId: string, buildId: string) => void;
+  startResearch: (techId: string) => void;
+  cancelResearch: (techId: string) => void;
+  advanceScanDroneStep: (planetId: string) => void;
+  revealFogAt: (planetId: string, x: number, y: number) => void;
+  buyScanDrone: (planetId: string) => void;
+  setLabSpecialization: (planetId: string, spec: LabSpecialization) => void;
+  upgradeLab: (planetId: string) => void;
+  hireBiologist: (planetId: string) => void;
+  hirePhysicist: (planetId: string) => void;
+  sendBiologistToGather: (planetId: string, biologistId: string) => void;
+  recallBiologist: (planetId: string, biologistId: string) => void;
+  sendBiologistToStudy: (planetId: string, biologistId: string, creatureId: string) => void;
+  updateStudyProgress: (planetId: string, biologistId: string, creatureId: string, progress: number) => void;
+  completeStudy: (planetId: string, biologistId: string, creatureId: string) => void;
+  isShipDesignAvailable: (designId: string) => boolean;
+  getAvailableShipDesigns: () => ShipDesign[];
+  isFeatureUnlocked: (featureId: string) => boolean;
+  saveGame: () => string | null;
+  loadGame: (json: string) => boolean;
+  enterPilotMode: (shipId: string) => boolean;
+  exitPilotMode: (snapshot?: PilotExitSnapshot) => void;
 };
 
 export const useGameStore = create<GameStore>((set, get) => ({
@@ -82,6 +124,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
   showNames: true,
   showTradeRoutes: false,
   buildingTypes: [],
+  toasts: [],
+
+  addToast: (message, type = 'info', duration = 4000) => {
+    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    set((state) => ({
+      toasts: [...state.toasts, { id, message, type, duration }],
+    }));
+  },
+
+  removeToast: (id) => {
+    set((state) => ({
+      toasts: state.toasts.filter((t) => t.id !== id),
+    }));
+  },
 
   // ---- UI Actions ----
   setScreen: (screen) => set({ screen }),
@@ -492,6 +548,10 @@ export const useGameStore = create<GameStore>((set, get) => ({
       discoveredSystems: initialDiscovered,
       discoveredPlanets: initialDiscoveredPlanets,
       viewedSystem: homeSystem ? homeSystem.id : null,
+      pilotedShipId: null,
+      pilotSession: null,
     });
   },
+
+  ...createRealtimeActions(set, get),
 }));

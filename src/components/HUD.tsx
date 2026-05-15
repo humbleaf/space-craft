@@ -5,7 +5,7 @@ import { useGameStore } from '@/lib/store';
 import FleetPanel from './FleetPanel';
 
 export default function HUD() {
-  const { turn, empires, playerId, screen, setScreen, selectedSystem, systems, nextTurn } = useGameStore();
+  const { turn, empires, playerId, screen, setScreen, selectedSystem, systems, nextTurn, saveGame } = useGameStore();
   const [showEmpires, setShowEmpires] = useState(false);
   const [showSide, setShowSide] = useState(true);
   const player = empires.find((e: any) => e.id === playerId);
@@ -33,8 +33,8 @@ export default function HUD() {
           <div className="text-yellow-400">Year: <span className="font-mono">{3500 + turn}</span></div>
           {player && (
             <>
-              <div className="text-green-400">Credits: <span className="font-mono">{Math.round(player.credits * 10) / 10}</span></div>
-              <div className="text-cyan-400">RP: <span className="font-mono">{Math.round(player.researchPoints * 10) / 10}/turn</span></div>
+              <div className="text-green-400">Credits: <span className="font-mono">{Math.round(player.credits * 10) / 10}</span> (<span className="font-mono text-green-300">+{player.bcPerTurn}</span>/sec)</div>
+              <div className="text-cyan-400">RP: <span className="font-mono">{Math.round((player.rpPool || 0) * 10) / 10}</span> (<span className="font-mono text-cyan-300">+{player.researchPoints}</span>/sec)</div>
               <div className="text-purple-400">Planets: <span className="font-mono">{player.planets.length}</span></div>
             </>
           )}
@@ -45,6 +45,20 @@ export default function HUD() {
           className="ml-auto px-4 py-1 bg-blue-900/60 hover:bg-blue-800/80 border border-blue-700 text-blue-200 text-sm rounded transition"
         >
           End Turn
+        </button>
+        <button
+          data-testid="save-game-btn"
+          onClick={() => {
+            const json = saveGame();
+            if (json) {
+              alert('Game saved!');
+            } else {
+              alert('Failed to save game');
+            }
+          }}
+          className="ml-2 px-3 py-1 bg-green-900/40 hover:bg-green-800/60 border border-green-700/50 text-green-300 text-sm rounded transition"
+        >
+          Save
         </button>
       </div>
 
