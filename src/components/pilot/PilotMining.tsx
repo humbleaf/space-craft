@@ -7,7 +7,6 @@ import {
   MINING_RANGE,
   applyAsteroidMiningOrbit,
   pilotWorldToLocal,
-  reanchorPlanetOrbitLock,
 } from '@/lib/pilot-scene-builder';
 import { stopPilotMiningMotion } from '@/lib/pilot-physics';
 import { useGameStore } from '@/lib/store';
@@ -60,11 +59,8 @@ export default function PilotMining({
   const addToast = useGameStore((s) => s.addToast);
 
   const endMining = (toast?: { msg: string; type: 'info' | 'success' | 'warning' }) => {
-    const { physics, planetFrame } = refs.current;
+    const { physics } = refs.current;
     stopPilotMiningMotion(physics);
-    if (planetFrame) {
-      reanchorPlanetOrbitLock(physics.position, planetFrame);
-    }
     refs.current.mining = null;
     refs.current.velocityDampen = false;
     bumpHud();

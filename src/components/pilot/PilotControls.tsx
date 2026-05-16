@@ -337,6 +337,8 @@ export default function PilotControls({ maxSpeed }: { maxSpeed: number }) {
 
     const miningActive = refs.current.mining?.active === true;
     const planetFrame = refs.current.planetFrame;
+    /** Companion/belt rocks share the station-keep ring — skip pull while inside harvest scan range. */
+    const nearHarvestRock = refs.current.miningCandidate !== null;
 
     if (!miningActive) {
       const { waypointArrived } = tickPilotPhysics(refs.current.physics, {
@@ -374,10 +376,11 @@ export default function PilotControls({ maxSpeed }: { maxSpeed: number }) {
       Math.abs(manualPitch) > 0.01 ||
       Math.abs(manualRoll) > 0.01;
 
-    // Soft station-keep only when coasting — never fight active thrust or mining.
+    // Soft station-keep only when coasting — never fight active thrust, mining, or asteroid proximity.
     if (
       planetFrame &&
       !miningActive &&
+      !nearHarvestRock &&
       !pilotingActive &&
       physics.velocity.lengthSq() < 9
     ) {
