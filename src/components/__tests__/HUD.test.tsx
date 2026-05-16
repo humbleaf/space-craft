@@ -4,11 +4,26 @@ import HUD from '@/components/HUD';
 
 const mockSetScreen = jest.fn();
 const mockNextTurn = jest.fn();
+const mockSaveGame = jest.fn();
 
 const mockState = {
   turn: 1,
   screen: 'galaxy',
   selectedSystem: 'star-1',
+  ships: [] as any[],
+  shipDesigns: [] as any[],
+  selectedShip: null,
+  selectedShips: [] as string[],
+  selectShip: jest.fn(),
+  setShipDestination: jest.fn(),
+  buildShip: jest.fn(),
+  viewedSystem: null,
+  setViewedSystem: jest.fn(),
+  discoveredSystems: [] as string[],
+  enterPilotMode: jest.fn(),
+  setScreen: mockSetScreen,
+  nextTurn: mockNextTurn,
+  saveGame: mockSaveGame,
   systems: [
     {
       id: 'star-1',
@@ -41,6 +56,14 @@ const mockState = {
           ecoSpending: 30,
           indSpending: 40,
           resSpending: 30,
+          food: 0,
+          pollution: 0,
+          growthRate: 0,
+          buildQueue: [],
+          planetBuildQueue: [],
+          buildings: [],
+          gridCols: 128,
+          gridRows: 128,
         },
       ],
       wormholeTo: null,
@@ -57,6 +80,7 @@ const mockState = {
       credits: 100,
       bcPerTurn: 5,
       researchPoints: 5,
+      rpPool: 10,
       planets: ['star-1-p0'],
       ships: [],
       technologies: [],

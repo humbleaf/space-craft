@@ -12,16 +12,19 @@ export default function FleetPanel() {
     discoveredSystems, enterPilotMode,
   } = useGameStore();
 
+  const safeShips = ships ?? [];
+  const safeSystems = systems ?? [];
+
   const player = empires.find(e => e.id === playerId);
   const [tab, setTab] = useState<'ships' | 'build' | 'system'>('ships');
   const [selectedDesignId, setSelectedDesignId] = useState<string | null>(null);
   const [selectedColonyId, setSelectedColonyId] = useState<string | null>(null);
 
-  const playerShips = ships.filter(s => s.owner === playerId);
+  const playerShips = safeShips.filter(s => s.owner === playerId);
   const ownedPlanets = (() => {
     const list: { sysName: string; planet: any }[] = [];
     for (const pid of player?.planets || []) {
-      for (const sys of systems) {
+      for (const sys of safeSystems) {
         const p = sys.planets.find((pl: any) => pl.id === pid);
         if (p) list.push({ sysName: sys.name, planet: p });
       }
@@ -46,8 +49,8 @@ export default function FleetPanel() {
 
   const getDesign = (id: string): ShipDesign | undefined => shipDesigns?.find((d: any) => d.id === id);
 
-  const selectedShipData = ships.find(s => s.id === selectedShip);
-  const shipLocation = selectedShipData && systems.find(sys =>
+  const selectedShipData = safeShips.find(s => s.id === selectedShip);
+  const shipLocation = selectedShipData && safeSystems.find(sys =>
     Math.abs(sys.x - selectedShipData.x) < 0.5 &&
     Math.abs(sys.y - selectedShipData.y) < 0.5 &&
     Math.abs(sys.z - selectedShipData.z) < 0.5
@@ -113,7 +116,7 @@ export default function FleetPanel() {
               <div className="text-center text-gray-500 text-sm py-4">No ships in fleet yet.</div>
             ) : (
               playerShips.map(ship => {
-                const loc = systems.find(sys =>
+                const loc = safeSystems.find(sys =>
                   Math.abs(sys.x - ship.x) < 0.5 &&
                   Math.abs(sys.y - ship.y) < 0.5 &&
                   Math.abs(sys.z - ship.z) < 0.5
@@ -157,7 +160,7 @@ export default function FleetPanel() {
                 {selectedShipData.status === 'moving' ? (
                   <div className="text-xs text-gray-400 mb-2">
                     <span className="text-blue-400">Moving</span> to{' '}
-                    {systems.find(s => s.id === selectedShipData.destination)?.name || 'unknown'}
+                    {safeSystems.find(s => s.id === selectedShipData.destination)?.name || 'unknown'}
                     <span className="text-blue-300 ml-2">(ETA {selectedShipData.eta})</span>
                     <button onClick={() => setShipDestination(selectedShipData.id, null)}
                       className="ml-2 text-red-400 hover:text-red-300 underline text-xs">Cancel</button>
@@ -169,7 +172,7 @@ export default function FleetPanel() {
                   <div>
                     <p className="text-xs text-gray-500 mb-1">Select destination:</p>
                     <div className="space-y-1 max-h-32 overflow-y-auto">
-                      {systems.map(sys => {
+                      {safeSystems.map(sys => {
                         if (sys.id === shipLocation?.id) return null;
                         const dx = sys.x - selectedShipData.x;
                         const dy = sys.y - selectedShipData.y;
@@ -281,20 +284,20 @@ export default function FleetPanel() {
           <div className="space-y-2">
             <div className="text-xs text-gray-400 mb-1">Discovered Systems:</div>
             <div className="space-y-1 max-h-40 overflow-y-auto">
-              {systems.filter(s => discoveredSystems.includes(s.id)).map(sys => (
+              {safeSystems.filter(s => (discoveredSystems ?? []).includes(s.id)).map(sys => (
                 <button key={sys.id} onClick={() => setViewedSystem(sys.id)}
                   className={`w-full text-left px-2 py-1 rounded text-xs transition ${viewedSystem === sys.id ? 'border border-yellow-500 bg-yellow-900/30 text-white' : 'border border-gray-700 text-gray-300 hover:border-gray-600'}`}>
                   <span className="font-bold">{sys.name}</span>
                   <span className="text-gray-500 ml-1">{sys.planets.length}p</span>
                 </button>
               ))}
-              {discoveredSystems.length === 0 && (
+              {(discoveredSystems ?? []).length === 0 && (
                 <div className="text-gray-600 text-xs">No systems visited yet.</div>
               )}
             </div>
             {viewedSystem && (
               <div className="mt-3">
-                <div className="text-xs font-bold text-yellow-300 mb-2">{systems.find(s => s.id === viewedSystem)?.name}</div>
+                <div className="text-xs font-bold text-yellow-300 mb-2">{safeSystems.find(s => s.id === viewedSystem)?.name}</div>
                 <SolarSystemViewer systemId={viewedSystem} />
               </div>
             )}

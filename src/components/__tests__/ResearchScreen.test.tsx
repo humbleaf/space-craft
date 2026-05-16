@@ -1,16 +1,45 @@
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import ResearchScreen from '@/components/ResearchScreen';
+import type { Technology } from '@/lib/types';
 
 const mockSetScreen = jest.fn();
+const mockStartResearch = jest.fn();
+const mockCancelResearch = jest.fn();
 
-const mockState = {
-  technologies: [
-    { id: 'comp-1', name: 'Electronic Computer', category: 'Computer', level: 1, cost: 50, description: '+10% research', effects: { researchBonus: 10 }, researched: false, researching: false, progress: 0 },
-    { id: 'comp-2', name: 'Optronic Computer', category: 'Computer', level: 2, cost: 150, description: '+20% research', effects: { researchBonus: 20 }, researched: false, researching: false, progress: 0 },
-    { id: 'weapon-1', name: 'Laser Cannon', category: 'Weapon', level: 1, cost: 50, description: '1-4 damage', effects: { damageBonus: 3 }, researched: false, researching: false, progress: 0 },
-    { id: 'weapon-2', name: 'Ion Cannon', category: 'Weapon', level: 2, cost: 150, description: '2-8 damage', effects: { damageBonus: 6 }, researched: false, researching: false, progress: 0 },
-  ],
+const mockTechnologies: Technology[] = [
+  {
+    id: 'bio-test-1',
+    name: 'Genetics Alpha',
+    category: 'Biology',
+    level: 1,
+    cost: 50,
+    description: '+10% biology throughput',
+    effects: {},
+    researched: false,
+    researching: false,
+    progress: 0,
+    icon: '🧬',
+    prerequisites: [],
+  },
+  {
+    id: 'bio-test-2',
+    name: 'Cell Biology Beta',
+    category: 'Biology',
+    level: 2,
+    cost: 150,
+    description: '+15% biology throughput',
+    effects: {},
+    researched: false,
+    researching: false,
+    progress: 0,
+    icon: '🧬',
+    prerequisites: ['bio-test-1'],
+  },
+];
+
+const baseMockState = {
+  technologies: mockTechnologies,
   playerId: 'empire-0',
   empires: [
     {
@@ -21,9 +50,10 @@ const mockState = {
       credits: 100,
       bcPerTurn: 5,
       researchPoints: 5,
+      rpPool: 500,
       planets: [],
       ships: [],
-      technologies: [],
+      technologies: [] as string[],
       shipDesigns: [],
       leaders: [],
       relations: {},
@@ -33,82 +63,53 @@ const mockState = {
       spying: 0,
     },
   ],
+  setScreen: mockSetScreen,
+  startResearch: mockStartResearch,
+  cancelResearch: mockCancelResearch,
 };
 
 jest.mock('@/lib/store', () => ({
-  useGameStore: jest.fn((selector) => {
+  useGameStore: jest.fn((selector: (s: typeof baseMockState) => unknown) => {
     if (typeof selector === 'function') {
-      return selector(mockState);
+      return selector(baseMockState);
     }
-    return mockState;
+    return baseMockState;
   }),
 }));
 
 describe('ResearchScreen', () => {
   beforeEach(() => {
     mockSetScreen.mockClear();
+    mockStartResearch.mockClear();
+    mockCancelResearch.mockClear();
   });
 
-  it('renders screen title', () => {
+  it('renders research shell and TechTreeView header', () => {
     render(<ResearchScreen />);
     expect(screen.getByTestId('research-screen')).toBeInTheDocument();
-    expect(screen.getByText('Research')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Research & Technology/i })).toBeInTheDocument();
   });
 
-  it('shows back button', () => {
+  it('shows close control returning to galaxy', () => {
     render(<ResearchScreen />);
-    expect(screen.getByTestId('back-btn')).toBeInTheDocument();
-    expect(screen.getByTestId('back-btn')).toHaveTextContent('Back to Galaxy');
+    expect(screen.getByRole('button', { name: /Close/i })).toBeInTheDocument();
   });
 
-  it('displays technology categories', () => {
+  it('shows branch filters including Biology', () => {
     render(<ResearchScreen />);
-    expect(screen.getByText('Computer')).toBeInTheDocument();
-    expect(screen.getByText('Weapon')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /All Branches/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '🔬 Biology' })).toBeInTheDocument();
   });
 
-  it('displays individual technologies', () => {
+  it('lists mocked technologies by name', () => {
     render(<ResearchScreen />);
-    expect(screen.getByText('Electronic Computer')).toBeInTheDocument();
-    expect(screen.getByText('Optronic Computer')).toBeInTheDocument();
-    expect(screen.getByText('Laser Cannon')).toBeInTheDocument();
-    expect(screen.getByText('Ion Cannon')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Genetics Alpha/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Cell Biology Beta/i })).toBeInTheDocument();
   });
 
-  it('displays tech descriptions', () => {
+  it('shows RP summary chips', () => {
     render(<ResearchScreen />);
-    expect(screen.getByText('+10% research')).toBeInTheDocument();
-    expect(screen.getByText('1-4 damage')).toBeInTheDocument();
-  });
-
-  it('displays tech levels and costs', () => {
-    render(<ResearchScreen />);
-    expect(screen.getAllByText(/Level 1/).length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText(/Level 2/).length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText(/50 RP/).length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText(/150 RP/).length).toBeGreaterThanOrEqual(2);
-  });
-
-  it('marks researched technologies', () => {
-    const stateWithTech = {
-      ...mockState,
-      empires: [
-        {
-          ...mockState.empires[0],
-          technologies: ['comp-1'],
-        },
-      ],
-    };
-    jest.clearAllMocks();
-    jest.mock('@/lib/store', () => ({
-      useGameStore: jest.fn((selector) => {
-        if (typeof selector === 'function') {
-          return selector(stateWithTech);
-        }
-        return stateWithTech;
-      }),
-    }));
-    render(<ResearchScreen />);
-    expect(screen.getByTestId('research-screen')).toBeInTheDocument();
+    expect(screen.getByText(/RP\/sec/i)).toBeInTheDocument();
+    expect(screen.getByText(/Researched/i)).toBeInTheDocument();
   });
 });
