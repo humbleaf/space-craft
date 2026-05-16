@@ -27,7 +27,7 @@ export default function HUD() {
       <div className="h-10 flex-shrink-0 bg-black/85 border-b border-blue-800/40 flex items-center px-3 gap-4 pointer-events-auto z-20">
         <div className="flex items-center gap-2">
           <span className="text-blue-400 font-bold text-sm">M<sup>3</sup></span>
-          <span className="text-gray-400 text-xs">Orion</span>
+          <span className="text-gray-400 text-xs">Space Craft</span>
         </div>
         <div className="flex items-center gap-4 text-sm">
           <div className="text-yellow-400">Year: <span className="font-mono">{3500 + turn}</span></div>

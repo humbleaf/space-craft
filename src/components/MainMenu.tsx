@@ -9,7 +9,7 @@ export default function MainMenu() {
     <div className="w-screen h-screen bg-black flex flex-col items-center justify-center" data-testid="main-menu">
       <div className="text-center mb-12">
         <h1 className="text-6xl font-bold text-blue-400 mb-2" data-testid="game-title">M<sup>3</sup></h1>
-        <p className="text-xl text-gray-400 tracking-widest">MASTERS OF ORION II</p>
+        <p className="text-xl text-gray-400 tracking-widest">SPACE CRAFT</p>
       </div>
 
       <div className="w-80 space-y-3">

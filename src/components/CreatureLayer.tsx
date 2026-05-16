@@ -3,6 +3,8 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Creature, CreatureTerritory } from '@/lib/types';
 import { CREATURE_CATALOG, CreatureTypeDef } from '@/lib/creatures';
+import { HYBRID_CATALOG } from '@/lib/hybrids';
+import { getCreaturePortrait } from '@/lib/hybrid-creature-icon';
 
 interface Props {
   creatures: Creature[];
@@ -53,6 +55,7 @@ export default function CreatureLayer({ creatures, territories, gridMap, explore
 
     const typeMap = new Map<string, CreatureTypeDef>();
     for (const t of CREATURE_CATALOG) typeMap.set(t.id, t);
+    for (const t of HYBRID_CATALOG) typeMap.set(t.id, t);
 
     const interval = setInterval(() => {
       setPositions(prev => {
@@ -81,7 +84,12 @@ export default function CreatureLayer({ creatures, territories, gridMap, explore
 
           if (!isLand(gridMap, nx, ny)) continue;
 
-          if (typeDef?.hasTerritory) {
+          const roamFree =
+            creature.territoryId.startsWith('lab-release-') ||
+            creature.territoryId.startsWith('lab-deploy-') ||
+            creature.territoryId.startsWith('free-');
+
+          if (typeDef?.hasTerritory && !roamFree) {
             const t = findTerritory(territories, nx, ny);
             if (!t || t.typeId !== creature.typeId) continue;
           }
@@ -100,6 +108,7 @@ export default function CreatureLayer({ creatures, territories, gridMap, explore
   const typeMap = useMemo(() => {
     const m = new Map<string, CreatureTypeDef>();
     for (const t of CREATURE_CATALOG) m.set(t.id, t);
+    for (const t of HYBRID_CATALOG) m.set(t.id, t);
     return m;
   }, []);
 
@@ -142,6 +151,7 @@ export default function CreatureLayer({ creatures, territories, gridMap, explore
 
         const typeDef = typeMap.get(creature.typeId);
         const creatureSize = creature.size || 1;
+        const { svg: portraitSvg, glowColor } = getCreaturePortrait(creature, typeDef ?? null);
 
         // Position in map pixels (scrolled by container)
         const baseSize = 24 * zoom;
@@ -167,13 +177,13 @@ export default function CreatureLayer({ creatures, territories, gridMap, explore
               width: displaySize - padding * 2,
               height: displaySize - padding * 2,
               zIndex: 10 + creatureSize, // larger creatures on top
-              filter: `drop-shadow(0 0 ${3 * zoom * creatureSize}px ${typeDef?.color || '#fff'})`,
+              filter: `drop-shadow(0 0 ${3 * zoom * creatureSize}px ${glowColor})`,
               animation: 'creatureBreathe 2s ease-in-out infinite',
             }}
             title={creature.name}
           >
             <div
-              dangerouslySetInnerHTML={{ __html: typeDef?.svg || '' }}
+              dangerouslySetInnerHTML={{ __html: portraitSvg }}
               style={{ width: '100%', height: '100%', imageRendering: 'pixelated' }}
             />
           </div>

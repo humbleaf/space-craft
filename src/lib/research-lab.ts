@@ -1,4 +1,4 @@
-import { Planet, ResearchLabData, ResearchProject, Biologist, Physicist, LabSpecialization, CreatureSample, CreatureTrait, CodexEntry, ResearchDirective } from './types';
+import { Planet, ResearchLabData, ResearchProject, Biologist, Physicist, LabSpecialization, CreatureSample, CreatureTrait, CodexEntry } from './types';
 
 const BIOLOGIST_NAMES = ['Dr. Sato', 'Dr. Chen', 'Dr. Patel', 'Dr. Novak', 'Dr. Okafor', 'Dr. Kim', 'Dr. Lopez', 'Dr. Ivanov', 'Dr. Bauer', 'Dr. Nakamura'];
 const PHYSICIST_NAMES = ['Dr. Tesla', 'Dr. Curie', 'Dr. Feynman', 'Dr. Bose', 'Dr. Meitner', 'Dr. Dirac', 'Dr. Noether', 'Dr. Raman', 'Dr. Wu', 'Dr. Landau'];
@@ -47,6 +47,71 @@ export function tickLabUpgrade(lab: ResearchLabData, dt: number): ResearchLabDat
     };
   }
   return { ...lab, upgradeProgress: next };
+}
+
+/** Collapse duplicate codex rows per species (completed creatures / hybrids) and keep at most one pending field-study per species. */
+export function dedupeCodexEntries(entries: CodexEntry[]): CodexEntry[] {
+  if (entries.length <= 1) return entries;
+
+  const completedCreature = new Map<string, CodexEntry>();
+  const completedHybrid = new Map<string, CodexEntry>();
+  const pendingBySpecies = new Map<string, CodexEntry>();
+  const orphan: CodexEntry[] = [];
+
+  for (const e of entries) {
+    const sid = e.speciesTypeId;
+    if (!sid) {
+      orphan.push(e);
+      continue;
+    }
+
+    if (e.fieldResearchComplete === false) {
+      const prev = pendingBySpecies.get(sid);
+      if (
+        !prev ||
+        (e.fieldResearchProgress ?? 0) > (prev.fieldResearchProgress ?? 0) ||
+        ((e.fieldResearchProgress ?? 0) === (prev.fieldResearchProgress ?? 0) && e.id.localeCompare(prev.id) < 0)
+      ) {
+        pendingBySpecies.set(sid, e);
+      }
+      continue;
+    }
+
+    if (e.type === 'hybrid') {
+      const key = e.lineageParentTypeIds
+        ? `${sid}::${[e.lineageParentTypeIds[0], e.lineageParentTypeIds[1]].sort().join(':')}`
+        : sid;
+      const prev = completedHybrid.get(key);
+      if (!prev || e.id.localeCompare(prev.id) < 0) completedHybrid.set(key, e);
+      continue;
+    }
+
+    const prev = completedCreature.get(sid);
+    if (!prev || e.id.localeCompare(prev.id) < 0) completedCreature.set(sid, e);
+  }
+
+  // Same species id must not appear as both finalized creature + hybrid rows (legacy saves / older field-study codex).
+  for (const hybridKey of completedHybrid.keys()) {
+    const hybridSid = hybridKey.includes('::')
+      ? hybridKey.slice(0, hybridKey.indexOf('::'))
+      : hybridKey;
+    completedCreature.delete(hybridSid);
+  }
+
+  const finalizedSpeciesIds = new Set<string>([
+    ...completedCreature.keys(),
+    ...[...completedHybrid.keys()].map((k) => k.split('::')[0] || k),
+  ]);
+  for (const sid of finalizedSpeciesIds) {
+    pendingBySpecies.delete(sid);
+  }
+
+  return [
+    ...orphan,
+    ...completedCreature.values(),
+    ...completedHybrid.values(),
+    ...pendingBySpecies.values(),
+  ];
 }
 
 /** Set specialization (biology or physics). Can only be done once. */
@@ -134,6 +199,7 @@ export function hirePhysicist(planetId: string, existing: Physicist[] = []): Phy
     currentPlanetId: planetId,
     status: 'idle',
     currentProject: null,
+    mixingJobId: null,
   };
 }
 

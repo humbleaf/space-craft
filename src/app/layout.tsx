@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "M3 - Masters of Orion II",
+  title: "M3 — Space Craft",
   description: "4X space strategy with React Testing",
 };
 

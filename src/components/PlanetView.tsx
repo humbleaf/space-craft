@@ -111,7 +111,8 @@ export default function PlanetView() {
     buildingTypes, queueBuilding, cancelBuilding, advanceScanDroneStep,
     startBuilding, cancelBuild, pauseBuild, revealFogAt, buyScanDrone,
     setLabSpecialization, upgradeLab, hireBiologist, hirePhysicist,
-    sendBiologistToGather, recallBiologist,
+    sendBiologistToGather, recallBiologist, sendBiologistToStudy,
+    addToast,
   } = useGameStore();
 
   const [selectedBuildingType, setSelectedBuildingType] = useState<string | null>(null);
@@ -132,6 +133,8 @@ export default function PlanetView() {
   const cameraStart = useRef({ x: 0, y: 0 });
   const mouseDownPos = useRef({ x: 0, y: 0 });
   const containerRef = useRef<HTMLDivElement>(null);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
 
   const planet = useMemo(() => {
     for (const sys of systems) {
@@ -157,22 +160,35 @@ export default function PlanetView() {
     containerRef.current.scrollTop = camera.y;
   }, [camera]);
 
-  // Clamp camera when zoom changes
-  useEffect(() => {
-    setCamera(prev => clampCamera(prev, containerRef.current, zoom));
-  }, [zoom]);
+  /** Zoom toward a screen point (mouse or viewport center). */
+  const zoomAtClientPoint = useCallback((nextZoom: number, clientX: number, clientY: number) => {
+    if (!containerRef.current) return;
+    const el = containerRef.current;
+    const rect = el.getBoundingClientRect();
+    const mx = clientX - rect.left;
+    const my = clientY - rect.top;
+    const z0 = zoomRef.current;
+    const z1 = Math.max(0.5, Math.min(5, nextZoom));
+    const contentX = mx + camera.x;
+    const contentY = my + camera.y;
+    const newCamX = contentX * (z1 / z0) - mx;
+    const newCamY = contentY * (z1 / z0) - my;
+    setCamera(clampCamera({ x: newCamX, y: newCamY }, el, z1));
+    setZoom(z1);
+  }, [camera.x, camera.y]);
 
-  // Center camera on colony base when entering a new planet view
+  // Center on colony base only when switching planets (do not tie to zoom — that caused jump-to-center while zooming)
   useEffect(() => {
     if (!containerRef.current || !planet?.buildings?.length) return;
     const base = planet.buildings[0];
-    const basePxX = base.x * CELL_SIZE * zoom;
-    const basePxY = base.y * CELL_SIZE * zoom;
-    const cx = basePxX - containerRef.current.clientWidth / 2 + (CELL_SIZE * zoom) / 2;
-    const cy = basePxY - containerRef.current.clientHeight / 2 + (CELL_SIZE * zoom) / 2;
-    setCamera(clampCamera({ x: cx, y: cy }, containerRef.current, zoom));
+    const z = zoomRef.current;
+    const basePxX = base.x * CELL_SIZE * z;
+    const basePxY = base.y * CELL_SIZE * z;
+    const cx = basePxX - containerRef.current.clientWidth / 2 + (CELL_SIZE * z) / 2;
+    const cy = basePxY - containerRef.current.clientHeight / 2 + (CELL_SIZE * z) / 2;
+    setCamera(clampCamera({ x: cx, y: cy }, containerRef.current, z));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [planet?.id, zoom]);
+  }, [planet?.id]);
 
   if (!planet) {
     return (
@@ -294,25 +310,8 @@ export default function PlanetView() {
 
   const handleWheel = useCallback((e: React.WheelEvent) => {
     e.preventDefault();
-    if (!containerRef.current) return;
-
-    const rect = containerRef.current.getBoundingClientRect();
-    const mx = e.clientX - rect.left;
-    const my = e.clientY - rect.top;
-
-    // map pixel under mouse before zoom
-    const mapX = (mx + camera.x) / zoom;
-    const mapY = (my + camera.y) / zoom;
-
-    const newZoom = Math.max(0.5, Math.min(5, zoom - e.deltaY * 0.001));
-
-    // Adjust camera so the same map pixel stays under the mouse
-    const newCameraX = mapX * newZoom - mx;
-    const newCameraY = mapY * newZoom - my;
-
-    setCamera(clampCamera({ x: newCameraX, y: newCameraY }, containerRef.current, newZoom));
-    setZoom(newZoom);
-  }, [camera, zoom]);
+    zoomAtClientPoint(zoomRef.current - e.deltaY * 0.001, e.clientX, e.clientY);
+  }, [zoomAtClientPoint]);
 
   // hover overlay position (relative to container viewport)
   const hoverStyle = useMemo(() => {
@@ -443,6 +442,31 @@ export default function PlanetView() {
             gridMap={planet.gridMap}
             zoom={zoom}
             onRevealFog={(x, y) => revealFogAt(planet.id, x, y)}
+            onDiscoverCreature={(creatureId, biologistId) => {
+              const creature = planet.creatures?.find(c => c.id === creatureId);
+              const bio = planet.biologists?.find(b => b.id === biologistId);
+              addToast(`${bio?.name || 'Biologist'} discovered ${creature?.name || 'a creature'}!`, 'success');
+            }}
+            onStudyBegin={(biologistId, creatureId) => {
+              const { beginCreatureFieldStudy } = useGameStore.getState();
+              beginCreatureFieldStudy(planet.id, biologistId, creatureId);
+              if (!planet.researchLab) {
+                addToast('Build a Research Lab to catalog species in the codex.', 'warning');
+                return;
+              }
+              const creature = planet.creatures?.find((c) => c.id === creatureId);
+              addToast(`${creature?.name ?? 'Species'} added to codex — field research in progress.`, 'info');
+            }}
+            onStudyProgress={(biologistId, creatureId, progress) => {
+              const { updateStudyProgress } = useGameStore.getState();
+              updateStudyProgress(planet.id, biologistId, creatureId, progress);
+            }}
+            onStudyComplete={(biologistId, creatureId) => {
+              const { completeStudy } = useGameStore.getState();
+              completeStudy(planet.id, biologistId, creatureId);
+              const creature = planet.creatures?.find(c => c.id === creatureId);
+              addToast(`Study complete! ${creature?.name || 'Creature'} added to Research Lab.`, 'success');
+            }}
           />
 
           {/* hover overlay */}
@@ -462,9 +486,29 @@ export default function PlanetView() {
 
           {/* zoom controls */}
           <div className="absolute bottom-4 left-4 flex gap-1">
-            <button onClick={() => setZoom(Math.max(0.5, zoom - 0.5))} className="w-8 h-8 bg-gray-800 hover:bg-gray-700 border border-gray-600 rounded text-white text-sm">-</button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!containerRef.current) return;
+                const r = containerRef.current.getBoundingClientRect();
+                zoomAtClientPoint(zoomRef.current - 0.5, r.left + r.width / 2, r.top + r.height / 2);
+              }}
+              className="w-8 h-8 bg-gray-800 hover:bg-gray-700 border border-gray-600 rounded text-white text-sm"
+            >
+              -
+            </button>
             <div className="px-2 h-8 bg-gray-800 border border-gray-600 rounded text-xs flex items-center text-gray-300 font-mono">{zoom.toFixed(1)}x</div>
-            <button onClick={() => setZoom(Math.min(5, zoom + 0.5))} className="w-8 h-8 bg-gray-800 hover:bg-gray-700 border border-gray-600 rounded text-white text-sm">+</button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!containerRef.current) return;
+                const r = containerRef.current.getBoundingClientRect();
+                zoomAtClientPoint(zoomRef.current + 0.5, r.left + r.width / 2, r.top + r.height / 2);
+              }}
+              className="w-8 h-8 bg-gray-800 hover:bg-gray-700 border border-gray-600 rounded text-white text-sm"
+            >
+              +
+            </button>
           </div>
 
           {/* legend */}
@@ -584,7 +628,16 @@ export default function PlanetView() {
       />
 
       {/* Creature inspection dialog */}
-      <CreatureDialog creature={selectedCreature} onClose={() => setSelectedCreature(null)} />
+      <CreatureDialog creature={selectedCreature} onClose={() => setSelectedCreature(null)} onStudy={(creatureId) => {
+        // Find first idle biologist and send them
+        const idleBio = planet.biologists?.find(b => b.status === 'idle');
+        if (idleBio) {
+          sendBiologistToStudy(planet.id, idleBio.id, creatureId);
+          addToast(`Sent ${idleBio.name} to study creature`, 'info');
+        } else {
+          addToast('No idle biologist available — recall one first', 'error');
+        }
+      }} />
 
       {/* Research Lab dialog */}
       {labDialogOpen && planet.researchLab && (

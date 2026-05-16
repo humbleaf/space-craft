@@ -2,7 +2,7 @@ import { Technology } from './types';
 
 /**
  * M3 Technology Tree — 100 Technologies across 9 branches
- * Inspired by: Master of Orion II + EVE Online research model
+ * Broad branch tech tree — classic 4X pacing plus breadth reminiscent of EVE-style research catalogs.
  * Branching: Planetary sciences (Bio/Chem/Eng/Plan) → Space sciences (Astr/Prop) → Military/Social/Cybernetics
  * Icons are single emoji for compact rendering
  */

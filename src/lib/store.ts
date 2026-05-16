@@ -87,6 +87,18 @@ type GameStore = GameState & {
   sendBiologistToStudy: (planetId: string, biologistId: string, creatureId: string) => void;
   updateStudyProgress: (planetId: string, biologistId: string, creatureId: string, progress: number) => void;
   completeStudy: (planetId: string, biologistId: string, creatureId: string) => void;
+  beginCreatureFieldStudy: (planetId: string, biologistId: string, creatureId: string) => void;
+  normalizeLabCodex: (planetId: string) => void;
+  startMixing: (
+    planetId: string,
+    parentTypeA: string,
+    parentTypeB: string,
+    physicistId: string
+  ) => { ok: boolean; lethal?: boolean; reason?: string };
+  cancelMixing: (planetId: string, jobId: string) => void;
+  releaseHybridToWild: (planetId: string, hybridId: string) => void;
+  deployHybrid: (planetId: string, hybridId: string, slot: string) => void;
+  vaultHybrid: (planetId: string, hybridId: string) => void;
   isShipDesignAvailable: (designId: string) => boolean;
   getAvailableShipDesigns: () => ShipDesign[];
   isFeatureUnlocked: (featureId: string) => boolean;

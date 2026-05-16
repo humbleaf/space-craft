@@ -1,15 +1,15 @@
-# M3 — Masters of Orion 2 Clone
+# M3 — Space Craft
 ## Complete System Documentation
 
 ---
 
 ## 1. Project Overview
 
-M3 is a browser-based 4X space strategy game inspired by Masters of Orion 2. Players explore a procedurally generated galaxy, colonize planets, research technologies, design ships, manage colonies, and engage in diplomacy and warfare with AI empires.
+M3 (**Space Craft**) is a browser-based 4X space strategy game. Players explore a procedurally generated galaxy, colonize planets, research technologies, design ships, manage colonies, and engage in diplomacy and warfare with AI empires.
 
-**Project Root:** `/Users/rikaisho/Desktop/m3/m3`
-**Tech Stack:** Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS, Zustand, React Three Fiber, Three.js
-**Build Target:** Static export (no SSR for game components)
+**Project root:** repository checkout directory  
+**Tech stack:** Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS, Zustand, React Three Fiber, Three.js  
+**Build target:** Static export (game screens are client-heavy)
 
 ---
 
@@ -284,15 +284,13 @@ generateTerrainMap(seed):
 
 **Exploration Model:**
 - `exploredMap: boolean[][]` on each planet (128×128, default all `false`)
-- `ScanDrone` tracks position, exploration radius, and active state
-- `revealAround(exploredMap, cx, cy, radius)` — circular reveal within `range` cells
+- Optional gradual reveal via `fogProgress` (parallel numeric grid), merged into `exploredMap` over time
+- `scanDrone` / `scanDrones[]` track position(s), exploration radius, and activity — player can buy extra drones (`buyScanDrone`)
+- `revealAround(exploredMap, fogProgress?, cx, cy, radius)` — reveal within range
 
 **Scan Drone Movement (Real-Time):**
-- `ScanDroneLayer` runs `setInterval(() => onTick(), 500)` — 2 steps/second, independent of turns
-- `getNextScanDroneStepRandom()` picks random N/S/E/W land neighbors
-- **70% bias** toward directions with most unexplored tiles (fog-seeking)
-- **30% pure random** — organic, unpredictable paths like creatures
-- Stays on land only (skips water tiles automatically)
+- `ScanDroneLayer` triggers periodic advancement via store (`advanceScanDroneStep`) — multiple drones advance each tick when configured in-store
+- Step logic in `scan-drone.ts` prefers visible land neighbors; fog-seeking bias favors unexplored tiles
 
 **Visual Design:**
 - Organic breathing blob body (CSS `border-radius` morphing, `scale` animation)
@@ -306,7 +304,27 @@ generateTerrainMap(seed):
 | `src/lib/scan-drone.ts` | `getNextScanDroneStepRandom`, `revealAround`, `createScanDrone` |
 | `src/components/ScanDroneLayer.tsx` | Real-time tick interval, organic visual rendering |
 | `src/components/FogOfWar.tsx` | Dark overlay on unexplored tiles |
-| `src/lib/store.ts` | `advanceScanDroneStep()` action — called by layer tick |
+| `src/lib/store.ts` | `advanceScanDroneStep()`, `buyScanDrone`, fog helpers |
+
+---
+
+### 4.4c Research Lab, Codex & Mixology
+
+**What it does:**
+- Building-type **Research Lab** unlocks planet-local lab state (`researchLab`: level, specialization, projects, upgrades, codex, specimen inventory).
+- **Biologists** (`BiologistLayer.tsx`) walk the surface, gather discovery events, field-study creatures, and push `CreatureSample` rows into lab inventory + codex completion (`completeStudy`, `beginCreatureFieldStudy`).
+- **Mixology** (`mixology-engine.ts`, `MixingLabDialog.tsx`): pair catalogued species/parent samples → timed mixing jobs → hybrid instances with release/deploy/vault flows; hybrids can appear as roaming map creatures (`CreatureLayer.tsx`).
+- Catalog data: native species `creatures.ts`, hybrid definitions `hybrids.ts`; procedural portraits via `codex-portrait.ts` / `hybrid-creature-icon.ts`.
+
+**Key files:**
+| Area | Files |
+|------|------|
+| Types / planet fields | `types.ts` (`researchLab`, `creatures`, `hybrids`, `mixingJobs`, `mixBonuses`, …) |
+| Lab logic | `research-lab.ts`, `store-realtime-actions.ts` |
+| Mix engine | `mixology-engine.ts`, `hybrids.ts` |
+| UI | `ResearchLabDialog.tsx`, `MixingLabDialog.tsx`, `CreatureDialog.tsx` |
+
+Real-time ticks for builds/projects/mix/fog share the **`tickBuildings(dt)`** heartbeat (`Game.tsx`, ~100ms).
 
 ---
 
@@ -380,7 +398,7 @@ screen === 'leaders'      → LeadersScreen
 - Right panel shows details for selected star system
 
 **Top Bar:**
-- Logo: "M³ Orion"
+- Logo: "M³ Space Craft"
 - Year: `3500 + turn`
 - Credits (green), Research Points/turn (cyan), Planet count (purple)
 - End Turn button (triggers `nextTurn()`)
@@ -441,34 +459,31 @@ screen === 'leaders'      → LeadersScreen
 
 ---
 
-### 4.10 Research System (`src/components/ResearchScreen.tsx`)
+### 4.10 Research System (`ResearchScreen.tsx`, `TechTreeView.tsx`)
 
 **What it does:**
-- Displays the technology tree
-- Categories: Computer, Construction, Force Field, Planetology, Propulsion, Weapon
-- Each tech has levels 1-6
-- Shows research progress, costs, effects
-- Allows selecting next research target
+- Uses **`TechTreeView`** as the interactive overlay for ~100 technologies (`tech-tree.ts`).
+- Categories span Biology, Chemistry, Engineering, Planetology, Astronomy, Propulsion, Physics, Military, Cybernetics, Social (see tech metadata).
+- Empires accumulate **`rpPool`** spendable RP per second (`tickResearch`) from population + lab modifiers; starting/stopping research deducts RP and advances progress server-authoritative-style on the client loop.
+- Tech completion updates empire flags and feeds **`isShipDesignAvailable`** / **`isFeatureUnlocked`** hooks (feature gating still evolving).
 
 ---
 
-### 4.11 Diplomacy System (`src/components/DiplomacyScreen.tsx`)
+### 4.11 Diplomacy System (`DiplomacyScreen.tsx`)
 
-**What it does:**
-- Shows all known empires
-- Displays relations (numeric score)
-- Allows trade, non-aggression pacts, war declarations
-- Shows empire personality traits
+**What it does today:**
+- Lists known empires and relationship scores — useful context panel.
+
+**Stub:** Trade flows, treaties, declare-war UX, and negotiation loops are **not** implemented (`ROADMAP.md` §1.5).
 
 ---
 
-### 4.12 Leaders System (`src/components/LeadersScreen.tsx`)
+### 4.12 Leaders System (`LeadersScreen.tsx`)
 
-**What it does:**
-- Pool of recruitable leaders with random skills
-- Skills provide percentage bonuses (e.g., +10% production)
-- Leaders can be assigned to planets or ships
-- Level and XP tracking
+**What it does today:**
+- Shows recruitable leader cards and skill summaries.
+
+**Stub:** Assignment to planets/ships and applying bonuses in simulation **not** wired end-to-end (`ROADMAP.md` §1.5).
 
 ---
 
@@ -517,12 +532,20 @@ screen === 'leaders'      → LeadersScreen
 | MainMenu | `MainMenu.tsx` | Title screen, new game options |
 | GalaxyView | `GalaxyView.tsx` | 3D galaxy with stars, ships, camera controls |
 | PlanetView | `PlanetView.tsx` | 128×128 planet surface, building placement |
+| TechTreeView | `TechTreeView.tsx` | 100-tech grid, RP spend, branch filters |
+| BuildMenuDialog | `BuildMenuDialog.tsx` | Real-time surface construction catalog + placement flow |
+| BiologistLayer | `BiologistLayer.tsx` | Biologist paths, fog reveal hooks, study timers |
+| CreatureLayer | `CreatureLayer.tsx` | Creatures + click-through to stats |
+| FogOfWar | `FogOfWar.tsx` | Exploration overlay |
+| ScanDroneLayer | `ScanDroneLayer.tsx` | Scan drone rendering + periodic advancement |
+| ResearchLabDialog | `ResearchLabDialog.tsx` | Lab level/spec/projects/staff/codex/mix entry |
+| MixingLabDialog | `MixingLabDialog.tsx` | Hybrid mixing jobs + outcomes |
 | ColonyScreen | `ColonyScreen.tsx` | Colony management list with spending sliders |
-| ResearchScreen | `ResearchScreen.tsx` | Technology tree browser |
+| ResearchScreen | `ResearchScreen.tsx` | Full-screen host for `TechTreeView` |
 | ShipDesignScreen | `ShipDesignScreen.tsx` | Ship blueprint designer |
 | FleetScreen | `FleetScreen.tsx` | Fleet overview and management |
-| DiplomacyScreen | `DiplomacyScreen.tsx` | Empire relations and treaties |
-| LeadersScreen | `LeadersScreen.tsx` | Leader recruitment and assignment |
+| DiplomacyScreen | `DiplomacyScreen.tsx` | Empire list & scores (trade/war UI stub) |
+| LeadersScreen | `LeadersScreen.tsx` | Leader roster (assignment flow stub) |
 | HUD | `HUD.tsx` | Persistent overlay: top bar, nav tabs, side panel |
 | FleetPanel | `FleetPanel.tsx` | Ships-at-system list in side panel |
 | SolarSystemViewer | `SolarSystemViewer.tsx` | Animated system orbital view |
@@ -549,14 +572,26 @@ screen === 'leaders'      → LeadersScreen
 │   │   ├── FleetScreen.tsx       # Fleet overview
 │   │   ├── DiplomacyScreen.tsx   # Diplomacy
 │   │   ├── LeadersScreen.tsx     # Leaders
+│   │   ├── BuildMenuDialog.tsx   # Surface building picker + placement
+│   │   ├── BiologistLayer.tsx    # Biologist units + paths (planet surface)
+│   │   ├── CreatureLayer.tsx     # Fauna rendering + interaction
+│   │   ├── FogOfWar.tsx          # Planet fog overlay
+│   │   ├── ScanDroneLayer.tsx    # Scan drone visuals + tick wiring
+│   │   ├── ResearchLabDialog.tsx # Lab specialization / codex / mix entry
+│   │   ├── MixingLabDialog.tsx   # Genetic mixing UI
+│   │   ├── TechTreeView.tsx      # 100-tech research UI shell
 │   │   ├── HUD.tsx               # Persistent overlay
-│   │   ├── FleetPanel.tsx        # Ship list panel
+│   │   ├── FleetPanel.tsx        # Ships-at-system list
 │   │   └── SolarSystemViewer.tsx # Orbital animation
 │   ├── lib/
 │   │   ├── types.ts              # All TypeScript interfaces
 │   │   ├── store.ts              # Zustand game state + actions
-│   │   ├── generate.ts           # Galaxy/planet generation
-│   │   └── economy.ts            # Planet economy calculations
+│   │   ├── research-lab.ts       # Lab upgrades, hire flows, codex helpers
+│   │   ├── mixology-engine.ts    # Mixing jobs + outcomes tick
+│   │   ├── hybrids.ts            # Hybrid species catalog
+│   │   ├── creatures.ts          # Native creatures + spawning helpers
+│   │   ├── tech-tree.ts          # Technology definitions + helpers
+│   │   ├── scan-drone.ts         # Drone motion + fog reveal helpers
 │   └── __tests__/                # Test files
 ├── public/
 │   └── models/
@@ -601,13 +636,15 @@ interface Planet {
   pollution: number;
   growthRate: number;
   buildQueue: BuildQueueItem[];          // Ship build queue
-  planetBuildQueue: PlanetBuildQueueItem[]; // Building queue
+  planetBuildQueue: PlanetBuildQueueItem[]; // Legacy / migration companion in some flows
   buildings: Building[];
   gridCols: number;          // Always 128
   gridRows: number;          // Always 128
   gridMap?: (0|1|2|3)[][];  // Terrain: 0=water, 1=grass, 2=desert, 3=mountain
 }
 ```
+
+Extended fields (see `types.ts` for the source of truth): `buildProgress`, `researchLab`, `creatures`, `creatureTerritories`, `exploredMap`, `fogProgress`, `scanDrone` / `scanDrones`, `hybrids`, `mixingJobs`, `mixBonuses`, etc.
 
 ### StarSystem
 ```typescript
@@ -656,7 +693,11 @@ interface Empire {
   color: string;
   credits: number;
   bcPerTurn: number;
+  /** RP gained per second (rate display); spendable RP lives in rpPool */
   researchPoints: number;
+  rpPool?: number;
+  researchingTechId?: string | null;
+  researchingProgress?: number;
   planets: string[];      // Planet IDs
   ships: string[];        // Ship IDs
   technologies: string[];

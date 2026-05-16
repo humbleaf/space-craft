@@ -21,7 +21,7 @@ describe('MainMenu', () => {
   it('renders game title', () => {
     render(<MainMenu />);
     expect(screen.getByTestId('game-title')).toHaveTextContent('M3');
-    expect(screen.getByText('MASTERS OF ORION II')).toBeInTheDocument();
+    expect(screen.getByText('SPACE CRAFT')).toBeInTheDocument();
   });
 
   it('has new game button', () => {

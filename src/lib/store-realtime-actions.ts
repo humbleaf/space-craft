@@ -3,9 +3,12 @@ import type { StoreApi } from 'zustand';
 import * as THREE from 'three';
 import type {
   BuildingType,
+  CodexEntry,
+  CreatureSample,
   Empire,
   GameState,
   LabSpecialization,
+  MixingJob,
   PilotExitSnapshot,
   Planet,
   PlanetRichness,
@@ -25,6 +28,7 @@ import {
   startLabUpgrade,
   tickLabProjects,
   tickLabUpgrade,
+  dedupeCodexEntries,
 } from './research-lab';
 import {
   createFogProgress,
@@ -39,6 +43,18 @@ import {
   getPilotSessionPlanetData,
   MIN_SPAWN_DISTANCE_FROM_SUN,
 } from './pilot-scene-builder';
+import { createCreatureFromTypeDef } from './creatures';
+import {
+  canStartMix,
+  computeMixingCost,
+  consumeSamplesForMix,
+  lookupSpeciesDef,
+  mergeDeployEffectIntoBonuses,
+  refundSamplesToInventory,
+  resolveOutcomePool,
+  rollOutcomeFromPool,
+  tickPlanetMixology,
+} from './mixology-engine';
 
 const RICH_MULT: Record<PlanetRichness, number> = {
   'Ultra Poor': 0.5,
@@ -54,12 +70,17 @@ type GetState = StoreApi<GameStore>['getState'];
 
 function planetIncome(p: Planet): number {
   const richMult = RICH_MULT[p.richness] || 1;
-  return p.population * richMult * 2 + p.factories * richMult * 0.5;
+  let base = p.population * richMult * 2 + p.factories * richMult * 0.5;
+  const pm = p.mixBonuses?.productionMult ?? 0;
+  base *= 1 + pm;
+  return Math.round(base * 10) / 10;
 }
 
 function planetResearchRate(p: Planet): number {
   const richMult = RICH_MULT[p.richness] || 1;
-  return p.population * (p.resSpending / 100) * richMult;
+  let r = p.population * (p.resSpending / 100) * richMult;
+  r *= 1 + (p.mixBonuses?.researchMult ?? 0);
+  return Math.round(r * 10) / 10;
 }
 
 function mapSystemsPlanets(
@@ -71,6 +92,26 @@ function mapSystemsPlanets(
     ...sys,
     planets: sys.planets.map((p) => (p.id === planetId ? fn(p) : p)),
   }));
+}
+
+function fieldStudyCodexId(creatureId: string): string {
+  return `codex-field-${creatureId}`;
+}
+
+function removePendingFieldCodex(lab: NonNullable<Planet['researchLab']>, creatureId: string) {
+  const id = fieldStudyCodexId(creatureId);
+  return {
+    ...lab,
+    codexEntries: (lab.codexEntries || []).filter(
+      (e) => e.id !== id && !(e.creatureInstanceId === creatureId && e.fieldResearchComplete === false)
+    ),
+  };
+}
+
+function hashString(s: string): number {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
+  return h;
 }
 
 function getEmpirePlanets(state: GameState, emp: Empire): Planet[] {
@@ -181,6 +222,8 @@ export function createRealtimeActions(set: SetState, get: GetState) {
               const { lab: labAfterProjects } = tickLabProjects(lab, dt);
               p = { ...p, researchLab: labAfterProjects };
             }
+
+            p = tickPlanetMixology(p, dt);
 
             if (p.fogProgress && p.exploredMap) {
               const { fogProgress, newlyExplored } = tickFogReveal(p.fogProgress, p.exploredMap, dt);
@@ -303,16 +346,64 @@ export function createRealtimeActions(set: SetState, get: GetState) {
     advanceScanDroneStep: (planetId: string) => {
       set((state) => ({
         systems: mapSystemsPlanets(state.systems, planetId, (p) => {
-          const step = getNextScanDroneStepRandom(p);
-          if (!step) return p;
+          const list =
+            p.scanDrones?.length
+              ? p.scanDrones.map((d) => ({ ...d }))
+              : p.scanDrone
+                ? [{ ...p.scanDrone }]
+                : [];
+          if (list.length === 0 || !p.exploredMap) return p;
+
+          let exploredMap = p.exploredMap.map((row) => [...row]);
+          let fogProgress = (p.fogProgress || createFogProgress()).map((row) => [...row]);
+
+          for (let i = 0; i < list.length; i++) {
+            const planetSlice: Planet = {
+              ...p,
+              exploredMap,
+              fogProgress,
+              scanDrones: list,
+              scanDrone: list[i],
+            };
+            const step = getNextScanDroneStepRandom(planetSlice, i);
+            if (!step) continue;
+            list[i] = step.scanDrone;
+            exploredMap = step.exploredMap;
+            fogProgress = step.fogProgress;
+          }
+
           return {
             ...p,
-            scanDrone: step.scanDrone,
-            scanDrones: p.scanDrones?.length
-              ? p.scanDrones.map((d, i) => (i === 0 ? step.scanDrone : d))
-              : [step.scanDrone],
-            exploredMap: step.exploredMap,
-            fogProgress: step.fogProgress,
+            scanDrone: list[0],
+            scanDrones: list,
+            exploredMap,
+            fogProgress,
+          };
+        }),
+      }));
+    },
+
+    normalizeLabCodex: (planetId: string) => {
+      let planet: Planet | undefined;
+      for (const sys of get().systems) {
+        planet = sys.planets.find((p) => p.id === planetId);
+        if (planet) break;
+      }
+      const lab = planet?.researchLab;
+      if (!lab?.codexEntries?.length) return;
+      const deduped = dedupeCodexEntries(lab.codexEntries);
+      const unchanged =
+        deduped.length === lab.codexEntries.length &&
+        deduped.every((e, i) => e === lab.codexEntries[i]);
+      if (unchanged) return;
+
+      set((state) => ({
+        systems: mapSystemsPlanets(state.systems, planetId, (p) => {
+          const rl = p.researchLab;
+          if (!rl?.codexEntries?.length) return p;
+          return {
+            ...p,
+            researchLab: { ...rl, codexEntries: dedupeCodexEntries(rl.codexEntries) },
           };
         }),
       }));
@@ -440,12 +531,417 @@ export function createRealtimeActions(set: SetState, get: GetState) {
 
     recallBiologist: (planetId: string, biologistId: string) => {
       set((state) => ({
+        systems: mapSystemsPlanets(state.systems, planetId, (p) => {
+          const b = p.biologists?.find((x) => x.id === biologistId);
+          const targetId =
+            b && (b.status === 'following' || b.status === 'studying') && b.followTarget
+              ? b.followTarget
+              : null;
+
+          let next: Planet = {
+            ...p,
+            biologists: (p.biologists || []).map((x) =>
+              x.id === biologistId
+                ? {
+                    ...x,
+                    status: 'idle' as const,
+                    currentTarget: null,
+                    followTarget: null,
+                    path: undefined,
+                    pathIndex: undefined,
+                    studyTimer: undefined,
+                  }
+                : x
+            ),
+          };
+
+          if (targetId && p.researchLab) {
+            const creature = p.creatures?.find((c) => c.id === targetId);
+            if (creature && !creature.studied) {
+              next = {
+                ...next,
+                researchLab: removePendingFieldCodex(p.researchLab, targetId),
+                creatures: (p.creatures || []).map((c) =>
+                  c.id === targetId ? { ...c, studyProgress: undefined } : c
+                ),
+              };
+            }
+          }
+          return next;
+        }),
+      }));
+    },
+
+    beginCreatureFieldStudy: (planetId: string, biologistId: string, creatureId: string) => {
+      set((state) => ({
+        systems: mapSystemsPlanets(state.systems, planetId, (p) => {
+          const creature = p.creatures?.find((c) => c.id === creatureId);
+          const lab = p.researchLab;
+          if (!creature || creature.studied || !lab) return p;
+
+          const entries = lab.codexEntries || [];
+          const pendingId = fieldStudyCodexId(creatureId);
+          if (entries.some((e) => e.id === pendingId)) return p;
+
+          const pending: CodexEntry = {
+            id: pendingId,
+            name: creature.name,
+            type: 'creature',
+            planetTypes: [p.type],
+            firstDiscoveredOn: p.id,
+            discoveredBy: biologistId,
+            dnaSequence: 'pending',
+            traits: [],
+            lore: creature.description,
+            imageSeed: Math.floor(Math.abs(hashString(creature.typeId + creature.id)) % 100000),
+            speciesTypeId: creature.typeId,
+            creatureInstanceId: creatureId,
+            fieldResearchProgress: 0,
+            fieldResearchComplete: false,
+          };
+
+          return {
+            ...p,
+            researchLab: {
+              ...lab,
+              codexEntries: [...entries, pending],
+            },
+          };
+        }),
+      }));
+    },
+
+    sendBiologistToStudy: (planetId: string, biologistId: string, creatureId: string) => {
+      set((state) => ({
+        systems: mapSystemsPlanets(state.systems, planetId, (p) => {
+          const creature = p.creatures?.find((c) => c.id === creatureId);
+          if (!creature) return p;
+          return {
+            ...p,
+            biologists: (p.biologists || []).map((b) => {
+              if (b.id !== biologistId) return b;
+              if (b.status !== 'idle' && b.status !== 'collecting') return b;
+              return {
+                ...b,
+                status: 'following' as const,
+                followTarget: creatureId,
+                path: undefined,
+                pathIndex: 0,
+                studyTimer: 0,
+              };
+            }),
+          };
+        }),
+      }));
+    },
+
+    updateStudyProgress: (planetId: string, biologistId: string, creatureId: string, progress: number) => {
+      set((state) => ({
+        systems: mapSystemsPlanets(state.systems, planetId, (p) => {
+          const pendingId = fieldStudyCodexId(creatureId);
+          const lab = p.researchLab;
+          const nextCodex =
+            lab &&
+            (lab.codexEntries || []).map((e) =>
+              e.id === pendingId || (e.creatureInstanceId === creatureId && e.fieldResearchComplete === false)
+                ? {
+                    ...e,
+                    fieldResearchProgress: progress,
+                    discoveredBy: biologistId,
+                  }
+                : e
+            );
+
+          return {
+            ...p,
+            biologists: (p.biologists || []).map((b) =>
+              b.id === biologistId && b.followTarget === creatureId
+                ? { ...b, status: 'studying' as const, studyTimer: progress }
+                : b
+            ),
+            creatures: (p.creatures || []).map((c) =>
+              c.id === creatureId ? { ...c, studyProgress: progress } : c
+            ),
+            researchLab:
+              lab && nextCodex ? { ...lab, codexEntries: nextCodex } : p.researchLab,
+          };
+        }),
+      }));
+    },
+
+    completeStudy: (planetId: string, biologistId: string, creatureId: string) => {
+      set((state) => {
+        const systems = mapSystemsPlanets(state.systems, planetId, (p) => {
+          const creature = p.creatures?.find((c) => c.id === creatureId);
+          if (!creature) return p;
+
+          const biologist = p.biologists?.find((b) => b.id === biologistId);
+          if (!biologist) return p;
+
+          const studiedDef = lookupSpeciesDef(creature.typeId);
+          const lineage: [string, string] | undefined =
+            creature.lineageParentTypeIds ??
+            studiedDef?.parentTypeIds ??
+            undefined;
+          const isHybridSpecies = studiedDef?.isHybrid === true;
+
+          const newSample: CreatureSample = {
+            creatureId,
+            creatureTypeId: creature.typeId,
+            dnaHash: `dna-${creature.typeId}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+            traits: [],
+            quality: Math.max(1, Math.min(5, 3 + Math.floor(Math.random() * 3))),
+            collectedAt: Date.now(),
+          };
+
+          const finalCodex: CodexEntry = {
+            id: `codex-${creature.typeId}-${Date.now()}`,
+            name: creature.name,
+            type: isHybridSpecies ? 'hybrid' : 'creature',
+            planetTypes: [p.type],
+            firstDiscoveredOn: p.id,
+            discoveredBy: biologistId,
+            dnaSequence: newSample.dnaHash,
+            traits: [],
+            lore: creature.description,
+            imageSeed: Math.floor(Math.random() * 100000),
+            fieldResearchProgress: 100,
+            fieldResearchComplete: true,
+            speciesTypeId: creature.typeId,
+            ...(isHybridSpecies && lineage ? { lineageParentTypeIds: [...lineage].sort() as [string, string] } : {}),
+          };
+
+          const lab = p.researchLab;
+          let codexEntries = lab?.codexEntries || [];
+          const pendingId = fieldStudyCodexId(creatureId);
+          const idx = codexEntries.findIndex(
+            (e) => e.id === pendingId || (e.creatureInstanceId === creatureId && e.fieldResearchComplete === false)
+          );
+          if (idx >= 0) {
+            codexEntries = [...codexEntries];
+            codexEntries[idx] = finalCodex;
+          } else {
+            const duplicateCatalogued = codexEntries.some(
+              (e) =>
+                e.speciesTypeId === creature.typeId && e.fieldResearchComplete !== false
+            );
+            if (!duplicateCatalogued) {
+              codexEntries = [...codexEntries, finalCodex];
+            } else {
+              codexEntries = [...codexEntries];
+            }
+          }
+
+          codexEntries = dedupeCodexEntries(codexEntries);
+
+          return {
+            ...p,
+            biologists: (p.biologists || []).map((b) =>
+              b.id === biologistId
+                ? {
+                    ...b,
+                    status: 'idle' as const,
+                    followTarget: null,
+                    path: undefined,
+                    pathIndex: undefined,
+                    studyTimer: undefined,
+                    xp: (b.xp || 0) + 25,
+                    samples: [...(b.samples || []), newSample],
+                    discoveredCreatures: [...(b.discoveredCreatures || []), creatureId],
+                  }
+                : b
+            ),
+            creatures: (p.creatures || []).map((c) =>
+              c.id === creatureId
+                ? { ...c, studied: true, studiedBy: biologistId, studyProgress: 100 }
+                : c
+            ),
+            researchLab: lab
+              ? {
+                  ...lab,
+                  specimenInventory: [...(lab.specimenInventory || []), newSample],
+                  discoveredCreatures: [...(lab.discoveredCreatures || []), creatureId],
+                  codexEntries,
+                }
+              : p.researchLab,
+          };
+        });
+        return { systems };
+      });
+    },
+
+    startMixing: (
+      planetId: string,
+      parentTypeA: string,
+      parentTypeB: string,
+      physicistId: string
+    ): { ok: boolean; lethal?: boolean; reason?: string } => {
+      const state = get();
+      const emp = state.empires.find((e) => e.id === state.playerId);
+      if (!emp) return { ok: false, reason: 'No empire' };
+
+      let planet: Planet | null = null;
+      for (const sys of state.systems) {
+        const p = sys.planets.find((pl) => pl.id === planetId);
+        if (p) {
+          planet = p;
+          break;
+        }
+      }
+      if (!planet) return { ok: false, reason: 'Planet not found' };
+
+      const phys = planet.physicists?.find((p) => p.id === physicistId);
+      const check = canStartMix(planet, parentTypeA, parentTypeB, phys, emp.credits);
+      if (!check.ok) return { ok: false, reason: check.reason };
+
+      const da = lookupSpeciesDef(parentTypeA);
+      const db = lookupSpeciesDef(parentTypeB);
+      if (!da || !db) return { ok: false, reason: 'Unknown species' };
+
+      const { outcomes, lethalPercent } = resolveOutcomePool(da, db, {
+        labLevel: planet.researchLab!.level,
+        physicistLevel: phys!.level,
+      });
+      const rolled = rollOutcomeFromPool(outcomes, lethalPercent);
+      if (!rolled) {
+        return { ok: false, lethal: true, reason: 'Lethal splice — incompatible genomes this cycle.' };
+      }
+
+      const consumed = consumeSamplesForMix(planet, parentTypeA, parentTypeB);
+      if (!consumed) return { ok: false, reason: 'Samples unavailable' };
+
+      const { credits: cost, durationSeconds } = computeMixingCost(da, db, planet.researchLab!.level);
+
+      const job: MixingJob = {
+        id: `mix-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+        parentTypeA,
+        parentTypeB,
+        physicistId,
+        progress: 0,
+        durationSeconds,
+        rolledOutcomeTypeId: rolled,
+        consumedSamples: consumed.removed,
+        creditsPaid: cost,
+      };
+
+      set((s) => ({
+        empires: s.empires.map((e) =>
+          e.id === state.playerId ? { ...e, credits: Math.round((e.credits - cost) * 10) / 10 } : e
+        ),
+        systems: mapSystemsPlanets(s.systems, planetId, (p) => {
+          const inv = consumed.planet.researchLab?.specimenInventory;
+          const lab = p.researchLab ? { ...p.researchLab, specimenInventory: inv } : p.researchLab;
+          return {
+            ...p,
+            researchLab: lab,
+            mixingJobs: [...(p.mixingJobs ?? []), job],
+            physicists: (p.physicists ?? []).map((ph) =>
+              ph.id === physicistId
+                ? {
+                    ...ph,
+                    status: 'mixing' as const,
+                    mixingJobId: job.id,
+                    currentProject: `mix:${job.id}`,
+                  }
+                : ph
+            ),
+          };
+        }),
+      }));
+
+      return { ok: true };
+    },
+
+    cancelMixing: (planetId: string, jobId: string) => {
+      set((state) => {
+        let refundCredits = 0;
+        const systems = mapSystemsPlanets(state.systems, planetId, (p) => {
+          const job = p.mixingJobs?.find((j) => j.id === jobId);
+          if (!job) return p;
+          refundCredits = job.creditsPaid;
+          let np = refundSamplesToInventory(p, job.consumedSamples);
+          np = {
+            ...np,
+            mixingJobs: (np.mixingJobs ?? []).filter((j) => j.id !== jobId),
+            physicists: (np.physicists ?? []).map((ph) =>
+              ph.mixingJobId === jobId || (ph.id === job.physicistId && ph.status === 'mixing')
+                ? { ...ph, status: 'idle' as const, mixingJobId: null, currentProject: null }
+                : ph
+            ),
+          };
+          return np;
+        });
+        return {
+          systems,
+          empires: state.empires.map((e) =>
+            e.id === state.playerId ? { ...e, credits: Math.round((e.credits + refundCredits) * 10) / 10 } : e
+          ),
+        };
+      });
+    },
+
+    releaseHybridToWild: (planetId: string, hybridId: string) => {
+      set((state) => ({
+        systems: mapSystemsPlanets(state.systems, planetId, (p) => {
+          const hi = p.hybrids?.find((h) => h.id === hybridId);
+          if (!hi || hi.status !== 'caged') return p;
+          const def = lookupSpeciesDef(hi.hybridTypeId);
+          if (!def) return p;
+          const nextIdx = p.creatures?.length ?? 0;
+          const creature = createCreatureFromTypeDef(p, def, nextIdx, {
+            labOrigin: 'release',
+            lineageParentTypeIds: hi.parentTypeIds,
+            seed: hi.createdAt ^ (nextIdx * 2654435761),
+          });
+          if (!creature) return p;
+          return {
+            ...p,
+            creatures: [...(p.creatures ?? []), creature],
+            hybrids: (p.hybrids ?? []).map((h) =>
+              h.id === hybridId ? { ...h, status: 'released' as const } : h
+            ),
+          };
+        }),
+      }));
+    },
+
+    deployHybrid: (planetId: string, hybridId: string, slot: string) => {
+      set((state) => ({
+        systems: mapSystemsPlanets(state.systems, planetId, (p) => {
+          const hi = p.hybrids?.find((h) => h.id === hybridId);
+          if (!hi || hi.status !== 'caged') return p;
+          const def = lookupSpeciesDef(hi.hybridTypeId);
+          const withDeploy =
+            def?.deployEffect != null
+              ? { mixBonuses: mergeDeployEffectIntoBonuses(p.mixBonuses, def.deployEffect) }
+              : {};
+          const nextIdx = p.creatures?.length ?? 0;
+          const deployCreature =
+            def != null
+              ? createCreatureFromTypeDef(p, def, nextIdx, {
+                  labOrigin: 'deploy',
+                  lineageParentTypeIds: hi.parentTypeIds,
+                  seed: (hi.createdAt ^ 0x5bd1e995) + nextIdx * 131,
+                })
+              : null;
+          return {
+            ...p,
+            ...withDeploy,
+            ...(deployCreature ? { creatures: [...(p.creatures ?? []), deployCreature] } : {}),
+            hybrids: (p.hybrids ?? []).map((h) =>
+              h.id === hybridId ? { ...h, status: 'deployed' as const, deployedSlot: slot } : h
+            ),
+          };
+        }),
+      }));
+    },
+
+    vaultHybrid: (planetId: string, hybridId: string) => {
+      set((state) => ({
         systems: mapSystemsPlanets(state.systems, planetId, (p) => ({
           ...p,
-          biologists: (p.biologists || []).map((b) =>
-            b.id === biologistId
-              ? { ...b, status: 'idle' as const, currentTarget: null }
-              : b
+          hybrids: (p.hybrids ?? []).map((h) =>
+            h.id === hybridId ? { ...h, status: 'vaulted' as const } : h
           ),
         })),
       }));

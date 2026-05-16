@@ -195,6 +195,27 @@ export function generateSpiralPath(startX: number, startY: number): { x: number;
   return path;
 }
 
+/** If the drone cannot step to any adjacent land cell (e.g. on water or land-locked pixel), hop to nearby land. */
+function findNearbyLandCell(
+  gridMap: (0 | 1 | 2 | 3)[][],
+  sx: number,
+  sy: number,
+  maxRing = 24
+): { x: number; y: number } | null {
+  for (let r = 1; r <= maxRing; r++) {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const nx = sx + dx;
+        const ny = sy + dy;
+        if (nx < 0 || nx >= MAP_SIZE || ny < 0 || ny >= MAP_SIZE) continue;
+        if (gridMap[ny][nx] !== 0) return { x: nx, y: ny };
+      }
+    }
+  }
+  return null;
+}
+
 /** Compute the next scan-drone step using creature-like random walk on land tiles.
  *  Picks a random N/S/E/W land neighbor each tick. If blocked, stays put.
  *  If no gridMap is available, falls back to the spiral path. */
@@ -257,6 +278,13 @@ export function getNextScanDroneStepRandom(
       const pick = scored[Math.floor(Math.random() * scored.length)];
       x = pick.x;
       y = pick.y;
+    }
+  } else {
+    // No orthogonal N/S/E/W land step (drone on water, or isolated cell): jump toward traversable land.
+    const hop = findNearbyLandCell(gridMap, drone.x, drone.y);
+    if (hop) {
+      x = hop.x;
+      y = hop.y;
     }
   }
 

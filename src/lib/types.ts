@@ -1,4 +1,4 @@
-// Masters of Orion 2 - Core Types
+// Space Craft (M³) — core game types
 
 export type RaceTrait = 'Agressive' | 'Pacifist' | 'Expansionist' | 'Technologist' | 'Industrialist' | 'Ecologist' | 'Diplomat';
 
@@ -20,6 +20,60 @@ export interface BuildProgress {
 }
 
 export type LabSpecialization = 'biology' | 'physics' | null;
+
+// ── Mixology / Gene Wars hybrids ───────────────────────────────
+
+export type HybridTag =
+  | 'aerial'
+  | 'aquatic'
+  | 'burrower'
+  | 'photic'
+  | 'toxic'
+  | 'crystalline'
+  | 'pack'
+  | 'apex'
+  | 'symbiote'
+  | 'mimic'
+  | 'thermal'
+  | 'cryo'
+  | 'silicate'
+  | 'fungal'
+  | 'psionic';
+
+export type HybridTier = 1 | 2 | 3 | 4 | 5;
+
+export interface HybridUnlocks {
+  techId?: string;
+  buildingId?: string;
+  shipPartId?: string;
+  lore?: string;
+}
+
+export interface HybridDeployEffect {
+  kind: 'planet' | 'empire';
+  description: string;
+  modifiers: Record<string, number>;
+}
+
+/** Synthesized creature instance awaiting release / deploy / vault. */
+export interface HybridInstance {
+  id: string;
+  hybridTypeId: string;
+  planetId: string;
+  createdAt: number;
+  status: 'incubating' | 'caged' | 'released' | 'deployed' | 'vaulted';
+  incubationProgress?: number;
+  parentSampleHashes: [string, string];
+  parentTypeIds: [string, string];
+  deployedSlot?: string;
+}
+
+export interface PlanetMixBonuses {
+  productionMult?: number;
+  researchMult?: number;
+  shieldsMult?: number;
+  foodMult?: number;
+}
 
 export interface ResearchProject {
   id: string;
@@ -44,6 +98,7 @@ export interface ResearchLabData {
   completedProjects: string[];
   specimenInventory?: CreatureSample[];
   discoveredCreatures?: string[];
+  codexEntries?: CodexEntry[];
 }
 
 export interface CreatureTrait {
@@ -59,6 +114,28 @@ export interface CreatureSample {
   traits: CreatureTrait[];
   quality: number;
   collectedAt: number;
+}
+
+export interface MixingJob {
+  id: string;
+  parentTypeA: string;
+  parentTypeB: string;
+  physicistId: string;
+  /** Progress 0–100 toward completion */
+  progress: number;
+  durationSeconds: number;
+  rolledOutcomeTypeId: string;
+  consumedSamples: CreatureSample[];
+  creditsPaid: number;
+}
+
+export interface CreatureGenome {
+  id: string;
+  parentA: string;
+  parentB: string;
+  traits: CreatureTrait[];
+  viability: number;
+  hash: string;
 }
 
 export interface Biologist {
@@ -85,13 +162,16 @@ export interface Physicist {
   level: number;
   xp: number;
   currentPlanetId: string;
-  status: 'idle' | 'researching';
+  status: 'idle' | 'researching' | 'mixing';
   currentProject: string | null;
+  /** When status is mixing, ties physicist to an active splice job */
+  mixingJobId?: string | null;
 }
 
 export interface CodexEntry {
   id: string;
   name: string;
+  /** 'creature' = field-studied fauna; 'hybrid' = lab synthesis */
   type: string;
   planetTypes: PlanetType[];
   firstDiscoveredOn: string;
@@ -100,6 +180,16 @@ export interface CodexEntry {
   traits: { name: string; value: number; description: string }[];
   lore: string;
   imageSeed: number;
+  /** Species id from CREATURE_CATALOG or HYBRID_CATALOG (for mixology parents). */
+  speciesTypeId?: string;
+  /** For hybrid codex rows: parent species ids. */
+  lineageParentTypeIds?: [string, string];
+  /** Creature instance on the planet map (field study in progress). */
+  creatureInstanceId?: string;
+  /** 0–100 while a biologist is actively studying; omit or 100 when catalogued. */
+  fieldResearchProgress?: number;
+  /** False = still observing; true/undefined = finalized in codex. */
+  fieldResearchComplete?: boolean;
 }
 
 export interface Planet {
@@ -146,6 +236,10 @@ export interface Planet {
   fogProgress?: number[][];
   scanDrone?: ScanDrone;
   scanDrones?: ScanDrone[];
+  hybrids?: HybridInstance[];
+  mixingJobs?: MixingJob[];
+  /** Stacking passive modifiers from stationed hybrid deployments (gene lab). */
+  mixBonuses?: PlanetMixBonuses;
 }
 
 export type BuildingSize = 1 | 4 | 6 | 8 | 9;
@@ -331,6 +425,11 @@ export interface Creature {
   studied?: boolean;
   studiedBy?: string;
   studyProgress?: number;
+  /** Splice parents — used for procedural map portrait (lab release / deploy). */
+  lineageParentTypeIds?: [string, string];
+  /** Per-instance seed for procedural icon variation. */
+  iconSeed?: number;
+  labOrigin?: 'release' | 'deploy';
 }
 
 export interface CreatureTerritory {

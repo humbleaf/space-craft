@@ -20,7 +20,7 @@ Three flywheel loops:
 
 ## 1. Status Snapshot (what's actually in the codebase today)
 
-`TASKS.md` is current for Phases 1–9 of the research-lab work. Below are pieces of the codebase that are **already implemented but not enumerated in `TASKS.md`** — these are credit-worthy and should be considered "done" when planning new work.
+`TASKS.md` tracks sprint engineering tasks (research lab, tech tree, polish); many phases **1–5** and **Phase 9** are complete in-tree — see **Current Status** there. Below are pieces of the codebase that are **already implemented but not enumerated in `TASKS.md`** — these are credit-worthy and should be considered "done" when planning new work.
 
 ### 1.1 Real-time engine plumbing (done)
 - Global 1-second heartbeat in `Game.tsx` driving `tickEconomy(dt)` and `tickResearch(dt)`
@@ -301,7 +301,7 @@ These are blocking decisions, captured here so they don't get lost.
 ## 7. Sequencing & Milestones
 
 ### M0 — Foundation (now)
-Finish the in-flight `TASKS.md` work (research tree UI, RP system, tech unlocks integration) so the game itself feels complete enough to demo.
+Core planetary realtime builds, research lab + mixology loop, tech tree UI + RP tick, and baseline AI research are playable; remaining gaps are physics polish, directives, and bounty/demo layers (`TASKS.md` snapshot).
 
 ### M1 — First Demo Capsule (4 weeks)
 Ship the `DemoSandbox`, `demo-ship-piloting`, and the `<FeaturePreviewCard />` component. Plant one card in the FleetScreen stub. Internal-only.
@@ -350,10 +350,12 @@ USDC pledging, global dev payouts, decentralized escrow.
 ## 10. Where this lives
 
 - This file: long-horizon plan, updated quarterly
-- `TASKS.md`: current sprint checklist, updated weekly
+- `TASKS.md`: current sprint checklist + completion snapshot, updated as systems ship
 - `M3_SYSTEMS.md`: technical reference for what exists, updated when systems change
+- `CONTRIBUTING.md`: fork / branch / PR expectations for contributors
+- `AGENTS.md`: coding standards notes for humans and automation (including AI agents)
 - GitHub Issues: per-bounty acceptance criteria, updated as work progresses
 
 ---
 
-*Document version: 2026-05-15 — initial draft. Owner: project lead. Reviewers: every contributor before claiming a bounty.*
+*Document version: 2026-05-15 — roadmap synced with TASKS/M3_SYSTEMS snapshot and CONTRIBUTING.*

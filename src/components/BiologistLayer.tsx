@@ -12,6 +12,7 @@ interface Props {
   onRevealFog?: (x: number, y: number) => void;
   onDiscoverCreature?: (creatureId: string, biologistId: string) => void;
   onStudyProgress?: (biologistId: string, creatureId: string, progress: number) => void;
+  onStudyBegin?: (biologistId: string, creatureId: string) => void;
   onStudyComplete?: (biologistId: string, creatureId: string) => void;
   onRequestStudy?: (creatureId: string) => void; // called from creature dialog → planet view
 }
@@ -68,6 +69,7 @@ export default function BiologistLayer({
   onDiscoverCreature,
   onStudyProgress,
   onStudyComplete,
+  onStudyBegin,
 }: Props) {
   const [positions, setPositions] = useState<Map<string, { x: number; y: number }>>(() => {
     const m = new Map<string, { x: number; y: number }>();
@@ -122,6 +124,9 @@ export default function BiologistLayer({
 
               // Study takes 5 seconds (5 ticks at 1s interval)
               const progress = Math.min(100, (studyTimer / 5) * 100);
+              if (studyTimer === 1) {
+                queueMicrotask(() => onStudyBegin?.(bio.id, bio.followTarget!));
+              }
               queueMicrotask(() => onStudyProgress?.(bio.id, bio.followTarget!, progress));
 
               if (studyTimer >= 5) {
@@ -130,6 +135,8 @@ export default function BiologistLayer({
               }
               continue;
             }
+
+            studyTimersRef.current.delete(bio.id);
 
             // Not close enough — move one step toward target (using cached path or recalc)
             const path = bio.path && bio.pathIndex !== undefined && bio.path.length > bio.pathIndex
@@ -150,6 +157,8 @@ export default function BiologistLayer({
             }
             continue;
           }
+
+          studyTimersRef.current.delete(bio.id);
 
           // ── COLLECTING / IDLE: random wander with discovery chance ──
           if (bio.status !== 'collecting' && bio.status !== 'idle') continue;
@@ -207,7 +216,7 @@ export default function BiologistLayer({
       case 'collecting': return '#22c55e';
       case 'studying': return '#a855f7';
       case 'following': return '#f59e0b';
-      case 'traveling': return '#ef4444';
+      case 'walking': return '#94a3b8';
       default: return '#3b82f6';
     }
   };
@@ -265,10 +274,10 @@ export default function BiologistLayer({
               />
             )}
             {/* Study progress ring */}
-            {bio.status === 'studying' && bio.studyProgress !== undefined && (
+            {bio.status === 'studying' && typeof bio.studyTimer === 'number' && bio.studyTimer > 0 && (
               <div className="absolute -inset-1 rounded-full border-2 border-purple-400/30"
                 style={{
-                  background: `conic-gradient(#a855f7 ${bio.studyProgress}%, transparent ${bio.studyProgress}%)`,
+                  background: `conic-gradient(#a855f7 ${bio.studyTimer}%, transparent ${bio.studyTimer}%)`,
                   maskImage: 'radial-gradient(transparent 60%, black 61%)',
                   WebkitMaskImage: 'radial-gradient(transparent 60%, black 61%)',
                 }}
